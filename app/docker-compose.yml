@@ -1,5 +1,64 @@
 services:
-  app:
-    build: .
-    ports: ["8000:8000"]
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gtn}
+      POSTGRES_USER: ${POSTGRES_USER:-gtn}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gtn}
+      TZ: ${APP_TIMEZONE:-America/Bogota}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER:-gtn} -d $${POSTGRES_DB:-gtn}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
     restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-gtn}:${POSTGRES_PASSWORD:-gtn}@db:5432/${POSTGRES_DB:-gtn}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
+      APP_TIMEZONE: ${APP_TIMEZONE:-America/Bogota}
+      LAST_MINUTE_HOURS: ${LAST_MINUTE_HOURS:-24}
+      CANCEL_DEADLINE_HOURS: ${CANCEL_DEADLINE_HOURS:-2}
+      DEFAULT_SLOT_MINUTES: ${DEFAULT_SLOT_MINUTES:-120}
+      DEFAULT_MAX_HOURS: ${DEFAULT_MAX_HOURS:-4}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
