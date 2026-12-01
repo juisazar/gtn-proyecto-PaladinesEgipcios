@@ -1,0 +1,24 @@
+﻿Ya existe: admin@example.com
+Ya existe: docente@example.com
+Ya existe: estudiante@example.com
+Usuarios creados: 0
+test_admin_can_update_and_deactivate_room (test_api.ApiTests.test_admin_can_update_and_deactivate_room) ... ok
+test_attendees_above_capacity_returns_422 (test_api.ApiTests.test_attendees_above_capacity_returns_422) ... ok
+test_attendees_below_minimum_returns_422 (test_api.ApiTests.test_attendees_below_minimum_returns_422) ... ok
+test_create_reservation_returns_201 (test_api.ApiTests.test_create_reservation_returns_201) ... ok
+test_docente_cannot_scope_all (test_api.ApiTests.test_docente_cannot_scope_all) ... ok
+test_duplicate_room_code_returns_409 (test_api.ApiTests.test_duplicate_room_code_returns_409) ... ok
+test_get_reservation_detail (test_api.ApiTests.test_get_reservation_detail) ... ok
+test_health_and_ready (test_api.ApiTests.test_health_and_ready) ... ok
+test_invalid_room_returns_404 (test_api.ApiTests.test_invalid_room_returns_404) ... ok
+test_list_reservations_returns_created (test_api.ApiTests.test_list_reservations_returns_created) ... ok
+test_overlap_returns_409 (test_api.ApiTests.test_overlap_returns_409) ... ok
+test_public_rooms (test_api.ApiTests.test_public_rooms) ... ok
+test_student_cannot_create_room (test_api.ApiTests.test_student_cannot_create_room) ... ok
+test_student_cannot_reserve (test_api.ApiTests.test_student_cannot_reserve) ... ok
+test_unauthenticated_cannot_reserve (test_api.ApiTests.test_unauthenticated_cannot_reserve) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 7.225s
+
+OK

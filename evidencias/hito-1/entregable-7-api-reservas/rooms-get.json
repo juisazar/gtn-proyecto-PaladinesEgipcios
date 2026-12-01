@@ -1,0 +1,57 @@
+{
+    "items":  [
+                  {
+                      "active":  true,
+                      "building":  "Bloque A",
+                      "capacity":  15,
+                      "closes_at":  "22:00",
+                      "code":  "LAB-101",
+                      "id":  1,
+                      "max_hours":  4,
+                      "min_students":  10,
+                      "name":  "Laboratorio de Redes",
+                      "opens_at":  "06:00",
+                      "slot_minutes":  120
+                  },
+                  {
+                      "active":  true,
+                      "building":  "Bloque A",
+                      "capacity":  20,
+                      "closes_at":  "22:00",
+                      "code":  "LAB-102",
+                      "id":  2,
+                      "max_hours":  4,
+                      "min_students":  10,
+                      "name":  "Laboratorio de Software",
+                      "opens_at":  "06:00",
+                      "slot_minutes":  120
+                  },
+                  {
+                      "active":  true,
+                      "building":  "Bloque B",
+                      "capacity":  30,
+                      "closes_at":  "22:00",
+                      "code":  "LAB-103",
+                      "id":  3,
+                      "max_hours":  4,
+                      "min_students":  10,
+                      "name":  "Laboratorio de Hardware",
+                      "opens_at":  "06:00",
+                      "slot_minutes":  120
+                  },
+                  {
+                      "active":  true,
+                      "building":  "Bloque E",
+                      "capacity":  15,
+                      "closes_at":  "22:00",
+                      "code":  "LAB-EVID-20261130235037",
+                      "id":  29,
+                      "max_hours":  4,
+                      "min_students":  10,
+                      "name":  "Sala de evidencia",
+                      "opens_at":  "06:00",
+                      "slot_minutes":  120
+                  }
+              ],
+    "total":  4
+}

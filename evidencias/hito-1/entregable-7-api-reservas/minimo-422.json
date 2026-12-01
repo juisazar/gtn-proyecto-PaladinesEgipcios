@@ -1,0 +1,11 @@
+{
+    "error":  {
+                  "code":  "attendees_below_minimum",
+                  "details":  {
+                                  "attendees":  9,
+                                  "min_students":  10,
+                                  "room_id":  29
+                              },
+                  "message":  "La sala exige un mínimo de 10 estudiantes."
+              }
+}

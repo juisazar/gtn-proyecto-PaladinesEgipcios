@@ -1,0 +1,13 @@
+{
+    "active":  true,
+    "building":  "Bloque E",
+    "capacity":  15,
+    "closes_at":  "22:00",
+    "code":  "LAB-EVID-20261130235037",
+    "id":  29,
+    "max_hours":  4,
+    "min_students":  10,
+    "name":  "Sala de evidencia",
+    "opens_at":  "06:00",
+    "slot_minutes":  120
+}

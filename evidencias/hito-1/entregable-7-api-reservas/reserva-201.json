@@ -1,0 +1,27 @@
+{
+    "attendees":  12,
+    "can_cancel":  true,
+    "can_move":  true,
+    "cancel_reason":  null,
+    "cancelled_at":  null,
+    "created_at":  "2026-11-30T23:50:37.246530-05:00",
+    "end":  "2027-03-15T10:00:00-05:00",
+    "id":  12,
+    "purpose":  "Prueba del entregable 7",
+    "requester":  {
+                      "email":  "docente@example.com",
+                      "full_name":  "Docente de prueba",
+                      "id":  2
+                  },
+    "room":  {
+                 "building":  "Bloque E",
+                 "capacity":  15,
+                 "code":  "LAB-EVID-20261130235037",
+                 "id":  29,
+                 "min_students":  10,
+                 "name":  "Sala de evidencia"
+             },
+    "start":  "2027-03-15T08:00:00-05:00",
+    "status":  "active",
+    "updated_at":  "2026-11-30T23:50:37.246530-05:00"
+}
