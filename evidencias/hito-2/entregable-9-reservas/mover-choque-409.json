@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "reservation_overlap",
+    "details": {
+      "end": "2026-12-03T17:00:00+00:00",
+      "room_id": 112,
+      "start": "2026-12-03T15:00:00+00:00"
+    },
+    "message": "La sala ya está reservada en esa franja."
+  }
+}

@@ -1,0 +1,4 @@
+cancelar: 200 status=cancelled cancel_reason=Cambio de clase
+mover conflicto: 409 code=reservation_overlap
+mover: 200 id=48 start=2026-12-03T12:00:00-05:00 end=2026-12-03T14:00:00-05:00
+disponibilidad: 200 items=1 occupied=2 free=6

@@ -59,6 +59,47 @@ def _serialize(reservation, user):
     )
 
 
+def _parse_move_payload(data):
+    errors = {}
+    for field in ("start", "end"):
+        if field not in data:
+            errors[field] = "Campo requerido."
+
+    parsed = {}
+    for field in ("start", "end"):
+        if field in data:
+            try:
+                value = datetime.fromisoformat(data[field])
+            except (TypeError, ValueError):
+                errors[field] = "Debe ser una fecha ISO 8601 con offset."
+                continue
+            if value.tzinfo is None:
+                errors[field] = "Debe incluir offset de zona horaria."
+            else:
+                parsed[field] = value.astimezone(timezone.utc)
+
+    if errors:
+        return None, None, error_response(
+            "validation_error",
+            "Revisa los campos enviados.",
+            400,
+            {"fields": errors},
+        )
+    return parsed["start"], parsed["end"], None
+
+
+def _deadline_passed(reservation, user):
+    if user["role"] == "admin":
+        return False
+    start = reservation["during"].lower
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    deadline = datetime.now(timezone.utc) + timedelta(
+        hours=current_app.config["CANCEL_DEADLINE_HOURS"]
+    )
+    return start < deadline
+
+
 def _parse_int(value, field):
     if isinstance(value, bool):
         raise ValueError(field)
@@ -433,3 +474,144 @@ def get_reservation(reservation_id):
         )
 
     return jsonify(_serialize(reservation, user))
+
+
+@bp.patch("/<int:reservation_id>/cancel")
+@role_required("docente", "admin")
+@csrf_required
+def cancel_reservation(reservation_id):
+    user = get_current_user()
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return error_response(
+            "validation_error", "El cuerpo debe ser un objeto JSON.", 400
+        )
+
+    reason = data.get("reason")
+    if reason is not None and not isinstance(reason, str):
+        return error_response(
+            "validation_error", "Revisa los campos enviados.", 400,
+            {"fields": {"reason": "Debe ser texto."}},
+        )
+    if isinstance(reason, str) and len(reason) > 300:
+        return error_response(
+            "validation_error", "Revisa los campos enviados.", 400,
+            {"fields": {"reason": "No puede superar 300 caracteres."}},
+        )
+
+    conn = get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                RESERVATION_SELECT + " WHERE r.id = %s FOR UPDATE OF r",
+                (reservation_id,),
+            )
+            reservation = cur.fetchone()
+            if reservation is None:
+                conn.rollback()
+                return error_response("reservation_not_found", "La reserva no existe.", 404)
+            if user["role"] != "admin" and reservation["requester_id"] != user["id"]:
+                conn.rollback()
+                return error_response("forbidden", "No puedes cancelar esta reserva.", 403)
+            if reservation["status"] != "active":
+                conn.rollback()
+                return error_response("reservation_not_active", "La reserva ya no está activa.", 422)
+            if _deadline_passed(reservation, user):
+                conn.rollback()
+                return error_response(
+                    "cancel_deadline_passed",
+                    f"Solo puedes cancelar con al menos {current_app.config['CANCEL_DEADLINE_HOURS']} horas de anticipación.",
+                    422,
+                    {"deadline_hours": current_app.config["CANCEL_DEADLINE_HOURS"]},
+                )
+
+            set_actor(conn, user["id"])
+            cur.execute(
+                """UPDATE reservations
+                   SET status = 'cancelled', cancelled_at = now(), cancel_reason = %s
+                   WHERE id = %s""",
+                (reason, reservation_id),
+            )
+        conn.commit()
+    except psycopg.errors.CheckViolation:
+        conn.rollback()
+        return error_response("invalid_reservation", "No se pudo cancelar la reserva.", 422)
+
+    return jsonify(_serialize(_fetch_reservation(conn, reservation_id), user))
+
+
+@bp.patch("/<int:reservation_id>/move")
+@role_required("docente", "admin")
+@csrf_required
+def move_reservation(reservation_id):
+    user = get_current_user()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response(
+            "validation_error", "El cuerpo debe ser un objeto JSON.", 400
+        )
+    start, end, error = _parse_move_payload(data)
+    if error:
+        return error
+    if start >= end:
+        return error_response("invalid_time_range", "La hora de inicio debe ser anterior a la hora de fin.", 422)
+    if start <= datetime.now(timezone.utc):
+        return error_response("reservation_in_past", "La reserva debe comenzar en el futuro.", 422)
+
+    conn = get_db()
+    reservation = None
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                RESERVATION_SELECT + " WHERE r.id = %s FOR UPDATE OF r",
+                (reservation_id,),
+            )
+            reservation = cur.fetchone()
+            if reservation is None:
+                conn.rollback()
+                return error_response("reservation_not_found", "La reserva no existe.", 404)
+            if user["role"] != "admin" and reservation["requester_id"] != user["id"]:
+                conn.rollback()
+                return error_response("forbidden", "No puedes mover esta reserva.", 403)
+            if reservation["status"] != "active":
+                conn.rollback()
+                return error_response("reservation_not_active", "La reserva ya no está activa.", 422)
+            if _deadline_passed(reservation, user):
+                conn.rollback()
+                return error_response(
+                    "move_deadline_passed",
+                    f"Solo puedes mover con al menos {current_app.config['CANCEL_DEADLINE_HOURS']} horas de anticipación.",
+                    422,
+                    {"deadline_hours": current_app.config["CANCEL_DEADLINE_HOURS"]},
+                )
+
+            room_id = reservation["room"]["id"]
+            cur.execute("SELECT * FROM rooms WHERE id = %s FOR UPDATE", (room_id,))
+            room = cur.fetchone()
+            if room is None or not room["active"]:
+                conn.rollback()
+                return error_response("room_inactive", "La sala no está activa.", 422)
+            rule_error = _validate_room_rules(room, start, end, reservation["attendees"])
+            if rule_error:
+                conn.rollback()
+                return rule_error
+
+            set_actor(conn, user["id"])
+            cur.execute(
+                "UPDATE reservations SET during = tstzrange(%s, %s, '[)') WHERE id = %s",
+                (start, end, reservation_id),
+            )
+        conn.commit()
+    except psycopg.errors.ExclusionViolation:
+        conn.rollback()
+        return error_response(
+            "reservation_overlap", "La sala ya está reservada en esa franja.", 409,
+            {"room_id": reservation["room"]["id"], "start": start.isoformat(), "end": end.isoformat()},
+        )
+    except psycopg.errors.CheckViolation:
+        conn.rollback()
+        return error_response("invalid_reservation", "La reserva incumple las reglas de la base de datos.", 422)
+
+    return jsonify(_serialize(_fetch_reservation(conn, reservation_id), user))

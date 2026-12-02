@@ -448,7 +448,7 @@ Reglas:
 - Una reserva cancelada no ocupa la franja.
 - Las franjas se generan con `slot_minutes` desde `opens_at`.
 - Si una reserva cubre varias franjas, todas se marcan `occupied`.
-- `400` si `from`/`to` son inválidas o el rango supera 14 días.
+- `400` si `from`/`to` son inválidas o el rango supera 14 días inclusivos. El día de `to` se incluye.
 
 ---
 
@@ -541,6 +541,8 @@ Dueño o admin. Requiere CSRF.
 
 **422** si el docente intenta cancelar con menos de `CANCEL_DEADLINE_HOURS` (2 h) de anticipación. El admin puede cancelar siempre.
 
+**422** con `reservation_not_active` si la reserva ya fue cancelada.
+
 #### `PATCH /api/reservations/{id}/move`
 
 Dueño o admin. Requiere CSRF. Mueve la misma reserva; conserva el ID y registra un evento interno.
@@ -559,6 +561,8 @@ Dueño o admin. Requiere CSRF. Mueve la misma reserva; conserva el ID y registra
 **409** si la franja destino se solapa; la reserva original queda intacta.
 
 **422** si la nueva franja incumple horario, duración, pasado o plazo.
+
+El plazo docente se evalúa respecto a la hora de inicio de la reserva actual. **422** con `reservation_not_active` si ya está cancelada o `move_deadline_passed` si se intenta mover fuera del plazo permitido. El admin no tiene límite de plazo.
 
 **403** si no es dueño ni admin.
 
@@ -667,6 +671,9 @@ La app crea las notificaciones; este endpoint solo las consulta.
 | Asistentes menores al mínimo | 422 | `attendees_below_minimum` |
 | Asistentes mayores a la capacidad | 422 | `attendees_above_capacity` |
 | Cancelación después del plazo | 422 | `cancel_deadline_passed` |
+| Movimiento después del plazo | 422 | `move_deadline_passed` |
+| Reserva ya cancelada | 422 | `reservation_not_active` |
+| Rango de disponibilidad inválido o mayor a 14 días inclusivos | 400 | `invalid_date_range` |
 | Error interno | 500 | `internal_error` |
 
 ### 6.1 Reglas de reserva

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import psycopg
+from werkzeug.security import generate_password_hash
 
 from app import app
 from init_db import _seed_users
@@ -52,6 +53,9 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.get_json())
         self.room_id = response.get_json()["id"]
+        self.docente_user_id = self._user_id(
+            os.getenv("SEED_DOCENTE_EMAIL", "docente@example.com")
+        )
         self.start, self.end = self._next_slot()
 
     def tearDown(self):
@@ -95,6 +99,26 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.get_json())
         return client, response.get_json()["csrf_token"]
+
+    def _user_id(self, email):
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM users WHERE lower(email) = lower(%s)", (email,))
+                return cur.fetchone()[0]
+
+    def _insert_reservation(self, start, end, requester_id=None):
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO reservations
+                       (room_id, requester_id, during, attendees, purpose)
+                       VALUES (%s, %s, tstzrange(%s, %s, '[)'), 12, %s)
+                       RETURNING id""",
+                    (self.room_id, requester_id or self.docente_user_id, start, end, "Prueba de plazo"),
+                )
+                reservation_id = cur.fetchone()[0]
+            conn.commit()
+        return reservation_id
 
     def _next_slot(self):
         day = datetime.now(TZ) + timedelta(days=1)
@@ -260,6 +284,176 @@ class ApiTests(unittest.TestCase):
             headers={"X-CSRFToken": self.docente_csrf},
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_cancel_reservation_and_audit_event(self):
+        created = self._create_reservation()
+        self.assertEqual(created.status_code, 201, created.get_json())
+        reservation_id = created.get_json()["id"]
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/cancel", json={"reason": "Cambio de clase"},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["status"], "cancelled")
+        self.assertEqual(response.get_json()["cancel_reason"], "Cambio de clase")
+        self.assertIsNotNone(response.get_json()["cancelled_at"])
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT event_type FROM reservation_events WHERE reservation_id = %s", (reservation_id,))
+                self.assertIn("cancelled", [row[0] for row in cur.fetchall()])
+        self.assertEqual(self._create_reservation().status_code, 201)
+
+    def test_cancel_after_deadline_fails_but_admin_can_cancel(self):
+        start = (datetime.now(TZ) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+        reservation_id = self._insert_reservation(start, start + timedelta(hours=1))
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/cancel", json={},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertEqual(response.get_json()["error"]["code"], "cancel_deadline_passed")
+        response = self.admin_client.patch(
+            f"/api/reservations/{reservation_id}/cancel", json={},
+            headers={"X-CSRFToken": self.admin_csrf},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+
+    def test_cancel_twice_returns_422(self):
+        created = self._create_reservation()
+        reservation_id = created.get_json()["id"]
+        headers = {"X-CSRFToken": self.docente_csrf}
+        first = self.docente_client.patch(f"/api/reservations/{reservation_id}/cancel", json={}, headers=headers)
+        self.assertEqual(first.status_code, 200, first.get_json())
+        second = self.docente_client.patch(f"/api/reservations/{reservation_id}/cancel", json={}, headers=headers)
+        self.assertEqual(second.status_code, 422, second.get_json())
+        self.assertEqual(second.get_json()["error"]["code"], "reservation_not_active")
+
+    def test_student_cannot_cancel(self):
+        created = self._create_reservation()
+        response = self.student_client.patch(
+            f"/api/reservations/{created.get_json()['id']}/cancel", json={},
+            headers={"X-CSRFToken": self.student_csrf},
+        )
+        self.assertEqual(response.status_code, 403, response.get_json())
+
+    def test_other_docente_cannot_cancel_reservation(self):
+        email = f"other-{uuid.uuid4().hex[:8]}@example.com"
+        password = "Docente1234!"
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO users (email, full_name, role, password_hash)
+                       VALUES (%s, %s, 'docente', %s) RETURNING id""",
+                    (email, "Docente alterno", generate_password_hash(password)),
+                )
+                other_user_id = cur.fetchone()[0]
+            conn.commit()
+        try:
+            created = self._create_reservation()
+            other_client, other_csrf = self._login(email, password)
+            response = other_client.patch(
+                f"/api/reservations/{created.get_json()['id']}/cancel", json={},
+                headers={"X-CSRFToken": other_csrf},
+            )
+            self.assertEqual(response.status_code, 403, response.get_json())
+        finally:
+            with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM users WHERE id = %s", (other_user_id,))
+                conn.commit()
+
+    def test_move_reservation_preserves_id_and_audits(self):
+        created = self._create_reservation()
+        reservation_id = created.get_json()["id"]
+        start, end = self.start + timedelta(hours=2), self.end + timedelta(hours=2)
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/move", json={"start": start.isoformat(), "end": end.isoformat()},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["id"], reservation_id)
+        self.assertEqual(datetime.fromisoformat(response.get_json()["start"]), start)
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT event_type FROM reservation_events WHERE reservation_id = %s", (reservation_id,))
+                self.assertIn("moved", [row[0] for row in cur.fetchall()])
+
+    def test_move_overlap_returns_409_and_keeps_original(self):
+        first = self._create_reservation()
+        second_start, second_end = self.start + timedelta(hours=2), self.end + timedelta(hours=2)
+        payload = self._reservation_payload()
+        payload.update(start=second_start.isoformat(), end=second_end.isoformat())
+        second = self.docente_client.post("/api/reservations", json=payload, headers={"X-CSRFToken": self.docente_csrf})
+        self.assertEqual(second.status_code, 201, second.get_json())
+        reservation_id = first.get_json()["id"]
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/move", json={"start": second_start.isoformat(), "end": second_end.isoformat()},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 409, response.get_json())
+        detail = self.docente_client.get(f"/api/reservations/{reservation_id}")
+        self.assertEqual(datetime.fromisoformat(detail.get_json()["start"]), self.start)
+
+    def test_move_deadline_and_past_validation(self):
+        start = (datetime.now(TZ) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+        reservation_id = self._insert_reservation(start, start + timedelta(hours=1))
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/move",
+            json={"start": (start + timedelta(hours=2)).isoformat(), "end": (start + timedelta(hours=3)).isoformat()},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertEqual(response.get_json()["error"]["code"], "move_deadline_passed")
+        past = datetime.now(TZ) - timedelta(hours=1)
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/move", json={"start": past.isoformat(), "end": (past + timedelta(hours=1)).isoformat()},
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+
+    def test_move_cancelled_reservation_returns_422(self):
+        created = self._create_reservation()
+        reservation_id = created.get_json()["id"]
+        headers = {"X-CSRFToken": self.docente_csrf}
+        self.docente_client.patch(f"/api/reservations/{reservation_id}/cancel", json={}, headers=headers)
+        response = self.docente_client.patch(
+            f"/api/reservations/{reservation_id}/move", json={"start": (self.start + timedelta(hours=2)).isoformat(), "end": (self.end + timedelta(hours=2)).isoformat()},
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertEqual(response.get_json()["error"]["code"], "reservation_not_active")
+
+    def test_availability_public_slots_and_privacy(self):
+        self._create_reservation()
+        day = self.start.date().isoformat()
+        response = app.test_client().get(f"/api/availability?from={day}&to={day}&room_id={self.room_id}")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        body = response.get_json()
+        self.assertEqual(len(body["items"]), 1)
+        statuses = [slot["status"] for slot in body["items"][0]["days"][0]["slots"]]
+        self.assertIn("occupied", statuses)
+        self.assertIn("free", statuses)
+        text = response.get_data(as_text=True)
+        self.assertNotIn("docente@example.com", text)
+        self.assertNotIn("requester", text)
+        self.assertNotIn("purpose", text)
+
+    def test_availability_rejects_ranges_over_14_days_and_filters_capacity(self):
+        day = self.start.date()
+        response = app.test_client().get(f"/api/availability?from={day}&to={day + timedelta(days=14)}")
+        self.assertEqual(response.status_code, 400, response.get_json())
+        self.assertEqual(response.get_json()["error"]["code"], "invalid_date_range")
+        response = app.test_client().get(f"/api/availability?from={day}&to={day}&min_capacity=999")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["items"], [])
+
+    def test_availability_building_filter(self):
+        day = self.start.date().isoformat()
+        response = app.test_client().get(
+            f"/api/availability?from={day}&to={day}&building=Bloque%20T"
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIn(self.room_id, [item["room"]["id"] for item in response.get_json()["items"]])
 
 
 if __name__ == "__main__":
