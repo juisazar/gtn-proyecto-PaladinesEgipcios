@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify
 
 from auth import bp as auth_bp
+from availability import bp as availability_bp
 from db import close_db, get_db
 from errors import register_error_handlers
 from reservations import bp as reservations_bp
@@ -40,6 +41,7 @@ def create_app():
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(rooms_bp)
+    app.register_blueprint(availability_bp)
     app.register_blueprint(reservations_bp)
     app.teardown_appcontext(close_db)
     register_error_handlers(app)

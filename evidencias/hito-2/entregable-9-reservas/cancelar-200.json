@@ -1,0 +1,27 @@
+{
+  "attendees": 12,
+  "can_cancel": false,
+  "can_move": false,
+  "cancel_reason": "Cambio de clase",
+  "cancelled_at": "2026-12-02T15:56:58.704391-05:00",
+  "created_at": "2026-12-02T15:56:58.668957-05:00",
+  "end": "2026-12-03T10:00:00-05:00",
+  "id": 47,
+  "purpose": "Evidencia del entregable 9",
+  "requester": {
+    "email": "docente@example.com",
+    "full_name": "Docente de prueba",
+    "id": 2
+  },
+  "room": {
+    "building": "Bloque E",
+    "capacity": 20,
+    "code": "LAB-EVID-33D5CC",
+    "id": 112,
+    "min_students": 10,
+    "name": "Sala de evidencias"
+  },
+  "start": "2026-12-03T08:00:00-05:00",
+  "status": "cancelled",
+  "updated_at": "2026-12-02T15:56:58.704391-05:00"
+}
