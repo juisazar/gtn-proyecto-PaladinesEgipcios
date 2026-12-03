@@ -2,7 +2,7 @@ import logging
 import os
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect, url_for
 
 from auth import bp as auth_bp
 from availability import bp as availability_bp
@@ -45,6 +45,11 @@ def create_app():
     app.register_blueprint(reservations_bp)
     app.teardown_appcontext(close_db)
     register_error_handlers(app)
+
+    @app.get("/")
+    def index():
+        """Prototipo de la interfaz (entregable #6)."""
+        return redirect(url_for("static", filename="index.html"))
 
     @app.get("/health")
     def health():
