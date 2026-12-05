@@ -1,16 +1,32 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Plantilla inicial — GTN 2026-2. Reemplaza/amplía: este ejemplo crea red básica
-  y un bucket con los tags obligatorios. Organiza el proyecto en capas si crece.
+  GTN 2026-2 - Proyecto 09 Reservas de laboratorios (Paladines Egipcios).
+  Capa 1 - RED: VPC, 2 subredes publicas y 2 privadas en 2 AZ, Internet Gateway,
+  tablas de rutas y Security Groups encadenados (ALB -> App -> BD).
+  Sin NAT Gateway para cumplir el presupuesto (ver docs/decisiones.md).
+
 Parameters:
+  NombreEquipo:
+    Type: String
+    Default: paladines-egipcios
+    AllowedPattern: "^[a-z0-9-]+$"
+    Description: Nombre corto del equipo (minusculas y guiones)
+  Proyecto:
+    Type: String
+    Default: "09"
+    Description: Numero del proyecto
   Ambiente:
     Type: String
     Default: lab
     AllowedValues: [lab, prod]
-  NombreEquipo:
+  MiIP:
     Type: String
-    Description: nombre corto del equipo (aparece en los nombres de recursos)
+    Description: Tu IP publica en formato CIDR para SSH y Jenkins, p. ej. 181.50.10.20/32
+    AllowedPattern: "^(\\d{1,3}\\.){3}\\d{1,3}/\\d{1,2}$"
+    ConstraintDescription: Debe ser una IP en formato CIDR, p. ej. 181.50.10.20/32
+
 Resources:
+  # ---------------------------------------------------------------- VPC
   VPC:
     Type: AWS::EC2::VPC
     Properties:
@@ -18,34 +34,203 @@ Resources:
       EnableDnsSupport: true
       EnableDnsHostnames: true
       Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-vpc"}
         - {Key: Curso, Value: GTN-2026-2}
         - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
         - {Key: Ambiente, Value: !Ref Ambiente}
-  SubnetPublica:
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-igw"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # ---------------------------------------------------------------- Subredes publicas (ALB y EC2)
+  SubnetPublicaA:
     Type: AWS::EC2::Subnet
     Properties:
       VpcId: !Ref VPC
       CidrBlock: 10.0.1.0/24
-      MapPublicIpOnLaunch: true
       AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
       Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-publica-a"}
         - {Key: Curso, Value: GTN-2026-2}
         - {Key: Equipo, Value: !Ref NombreEquipo}
-  BucketDatos:
-    Type: AWS::S3::Bucket
-    Properties:
-      BucketName: !Sub "gtn-2026-2-${NombreEquipo}-datos"
-      VersioningConfiguration: {Status: Enabled}
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      Tags:
-        - {Key: Curso, Value: GTN-2026-2}
-        - {Key: Equipo, Value: !Ref NombreEquipo}
-        - {Key: Proyecto, Value: proyecto-nn}
+        - {Key: Proyecto, Value: !Ref Proyecto}
         - {Key: Ambiente, Value: !Ref Ambiente}
+
+  SubnetPublicaB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-publica-b"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  # ---------------------------------------------------------------- Subredes privadas (RDS)
+  SubnetPrivadaA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.11.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-privada-a"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  SubnetPrivadaB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.12.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-privada-b"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  # ---------------------------------------------------------------- Rutas
+  RouteTablePublica:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-rt-publica"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  RutaInternet:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTablePublica
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  AsociacionPublicaA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetPublicaA
+      RouteTableId: !Ref RouteTablePublica
+
+  AsociacionPublicaB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetPublicaB
+      RouteTableId: !Ref RouteTablePublica
+
+  # Tabla privada sin ruta a internet: RDS no necesita salir (sin NAT = sin ~32 USD/mes)
+  RouteTablePrivada:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-rt-privada"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  AsociacionPrivadaA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetPrivadaA
+      RouteTableId: !Ref RouteTablePrivada
+
+  AsociacionPrivadaB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetPrivadaB
+      RouteTableId: !Ref RouteTablePrivada
+
+  # ---------------------------------------------------------------- Security Groups encadenados
+  SgAlb:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB - HTTP 80 abierto a internet
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP publico}
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-sg-alb"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  SgApp:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: EC2 - 80 solo desde el ALB; 22 y 8080 (Jenkins) solo desde MiIP
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, SourceSecurityGroupId: !Ref SgAlb, Description: App desde el ALB}
+        - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref MiIP, Description: SSH administracion}
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, CidrIp: !Ref MiIP, Description: Jenkins}
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-sg-app"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  SgDb:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: RDS - PostgreSQL 5432 solo desde la EC2
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref SgApp, Description: PostgreSQL desde la app}
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-sg-db"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
 Outputs:
-  VPCId: {Value: !Ref VPC}
-  BucketDatos: {Value: !Ref BucketDatos}
+  VPCId:
+    Description: VPC del proyecto
+    Value: !Ref VPC
+  SubnetsPublicas:
+    Description: Subredes publicas (ALB y EC2)
+    Value: !Join [",", [!Ref SubnetPublicaA, !Ref SubnetPublicaB]]
+  SubnetsPrivadas:
+    Description: Subredes privadas (RDS)
+    Value: !Join [",", [!Ref SubnetPrivadaA, !Ref SubnetPrivadaB]]
+  SgAlbId:
+    Description: Security Group del ALB
+    Value: !Ref SgAlb
+  SgAppId:
+    Description: Security Group de la EC2
+    Value: !Ref SgApp
+  SgDbId:
+    Description: Security Group de RDS
+    Value: !Ref SgDb
