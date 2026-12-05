@@ -1,0 +1,41 @@
+{
+  "items": [
+    {
+      "reason": "Capacidad más ajustada: 15 puestos para 12 asistentes.",
+      "room": {
+        "building": "Bloque A",
+        "capacity": 15,
+        "code": "LAB-101",
+        "id": 1,
+        "min_students": 10,
+        "name": "Laboratorio de Redes"
+      },
+      "score": 3
+    },
+    {
+      "reason": "Capacidad más ajustada: 20 puestos para 12 asistentes.",
+      "room": {
+        "building": "Bloque A",
+        "capacity": 20,
+        "code": "LAB-102",
+        "id": 2,
+        "min_students": 10,
+        "name": "Laboratorio de Software"
+      },
+      "score": 8
+    },
+    {
+      "reason": "Capacidad más ajustada: 30 puestos para 12 asistentes.",
+      "room": {
+        "building": "Bloque B",
+        "capacity": 30,
+        "code": "LAB-103",
+        "id": 3,
+        "min_students": 10,
+        "name": "Laboratorio de Hardware"
+      },
+      "score": 18
+    }
+  ],
+  "total": 3
+}
