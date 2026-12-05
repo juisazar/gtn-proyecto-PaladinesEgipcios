@@ -607,6 +607,9 @@ Docente o admin. No crea la reserva; solo propone.
 - Orden: menor desperdicio de capacidad; desempate por menor carga del día.
 - Máximo 3 sugerencias.
 - **200** con `items: []` si no hay salas disponibles.
+- **400** si falta `start`, `end` o `attendees`, o no tienen un formato válido.
+- **422** si `start >= end` o la franja ya pasó.
+- **403** si el usuario es estudiante.
 
 ---
 

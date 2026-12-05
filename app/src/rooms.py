@@ -1,7 +1,8 @@
-from datetime import time
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import psycopg
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from auth import get_current_user, role_required, csrf_required
 from db import get_db
@@ -176,6 +177,187 @@ def list_rooms():
         items=[serialize_room(room) for room in rooms],
         total=len(rooms),
     )
+
+
+def _parse_suggest_args(args):
+    errors = {}
+    raw_start = args.get("start")
+    raw_end = args.get("end")
+    raw_attendees = args.get("attendees")
+
+    for field, value in (
+        ("start", raw_start),
+        ("end", raw_end),
+        ("attendees", raw_attendees),
+    ):
+        if value is None or value == "":
+            errors[field] = "Campo requerido."
+
+    start = None
+    end = None
+    if raw_start and raw_end:
+        try:
+            start = datetime.fromisoformat(raw_start)
+        except (TypeError, ValueError):
+            errors["start"] = "Debe ser una fecha ISO 8601 con offset."
+        try:
+            end = datetime.fromisoformat(raw_end)
+        except (TypeError, ValueError):
+            errors["end"] = "Debe ser una fecha ISO 8601 con offset."
+
+        if start is not None and start.tzinfo is None:
+            errors["start"] = "Debe incluir offset de zona horaria."
+        if end is not None and end.tzinfo is None:
+            errors["end"] = "Debe incluir offset de zona horaria."
+
+    attendees = None
+    if raw_attendees not in (None, ""):
+        try:
+            attendees = int(raw_attendees)
+        except (TypeError, ValueError):
+            errors["attendees"] = "Debe ser un entero."
+        else:
+            if attendees <= 0:
+                errors["attendees"] = "Debe ser mayor que cero."
+
+    if errors:
+        return None, error_response(
+            "validation_error",
+            "Revisa los parámetros de la consulta.",
+            400,
+            {"fields": errors},
+        )
+
+    start = start.astimezone(timezone.utc)
+    end = end.astimezone(timezone.utc)
+    if start >= end:
+        return None, error_response(
+            "invalid_time_range",
+            "La hora de inicio debe ser anterior a la hora de fin.",
+            422,
+        )
+    if start <= datetime.now(timezone.utc):
+        return None, error_response(
+            "reservation_in_past",
+            "La franja debe comenzar en el futuro.",
+            422,
+        )
+
+    return (start, end, attendees), None
+
+
+def _room_fits_suggest(room, start, end):
+    tz = ZoneInfo(current_app.config["APP_TIMEZONE"])
+    local_start = start.astimezone(tz)
+    local_end = end.astimezone(tz)
+
+    if local_start.date() != local_end.date():
+        return False
+    if local_start.time() < room["opens_at"] or local_end.time() > room["closes_at"]:
+        return False
+
+    slot_seconds = room["slot_minutes"] * 60
+    opening = datetime.combine(local_start.date(), room["opens_at"], tzinfo=tz)
+    if (local_start - opening) % timedelta(seconds=slot_seconds) != timedelta(0):
+        return False
+
+    duration = end - start
+    if duration % timedelta(seconds=slot_seconds) != timedelta(0):
+        return False
+    if duration > timedelta(hours=room["max_hours"]):
+        return False
+    return True
+
+
+@bp.get("/suggest")
+@role_required("docente", "admin")
+def suggest_room():
+    parsed, error = _parse_suggest_args(request.args)
+    if error:
+        return error
+
+    start, end, attendees = parsed
+    tz = ZoneInfo(current_app.config["APP_TIMEZONE"])
+    day_start = datetime.combine(
+        start.astimezone(tz).date(), time.min, tzinfo=tz
+    )
+    day_end = day_start + timedelta(days=1)
+    conn = get_db()
+    candidates = []
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT *
+            FROM rooms
+            WHERE active = TRUE
+              AND min_students <= %s
+              AND capacity >= %s
+            ORDER BY capacity, code
+            """,
+            (attendees, attendees),
+        )
+        rooms = cur.fetchall()
+
+        for room in rooms:
+            if not _room_fits_suggest(room, start, end):
+                continue
+
+            cur.execute(
+                """
+                SELECT 1
+                FROM reservations
+                WHERE room_id = %s
+                  AND status = 'active'
+                  AND during && tstzrange(%s, %s, '[)')
+                LIMIT 1
+                """,
+                (room["id"], start, end),
+            )
+            if cur.fetchone() is not None:
+                continue
+
+            cur.execute(
+                """
+                SELECT count(*) AS total
+                FROM reservations
+                WHERE room_id = %s
+                  AND status = 'active'
+                  AND during && tstzrange(%s, %s, '[)')
+                """,
+                (room["id"], day_start, day_end),
+            )
+            load = cur.fetchone()["total"]
+            candidates.append(
+                {
+                    "score": room["capacity"] - attendees,
+                    "load": load,
+                    "room": {
+                        "id": room["id"],
+                        "code": room["code"],
+                        "name": room["name"],
+                        "building": room["building"],
+                        "capacity": room["capacity"],
+                        "min_students": room["min_students"],
+                    },
+                }
+            )
+
+    candidates.sort(
+        key=lambda item: (item["score"], item["load"], item["room"]["code"])
+    )
+    items = [
+        {
+            "room": item["room"],
+            "score": item["score"],
+            "reason": (
+                f"Capacidad más ajustada: {item['room']['capacity']} puestos "
+                f"para {attendees} asistentes."
+            ),
+        }
+        for item in candidates[:3]
+    ]
+    return jsonify(items=items, total=len(items))
 
 
 @bp.get("/<int:room_id>")

@@ -64,6 +64,7 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.get_json())
         self.room_id = response.get_json()["id"]
+        self.extra_room_ids = []
         self.docente_user_id = self._user_id(
             os.getenv("SEED_DOCENTE_EMAIL", "docente@example.com")
         )
@@ -71,31 +72,33 @@ class ApiTests(unittest.TestCase):
 
     def tearDown(self):
         database_url = os.environ["DATABASE_URL"]
+        room_ids = [self.room_id] + getattr(self, "extra_room_ids", [])
         with psycopg.connect(database_url) as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    DELETE FROM reservation_events
-                    WHERE reservation_id IN (
-                      SELECT id FROM reservations WHERE room_id = %s
+                for room_id in room_ids:
+                    cur.execute(
+                        """
+                        DELETE FROM reservation_events
+                        WHERE reservation_id IN (
+                          SELECT id FROM reservations WHERE room_id = %s
+                        )
+                        """,
+                        (room_id,),
                     )
-                    """,
-                    (self.room_id,),
-                )
-                cur.execute(
-                    """
-                    DELETE FROM notifications
-                    WHERE reservation_id IN (
-                      SELECT id FROM reservations WHERE room_id = %s
+                    cur.execute(
+                        """
+                        DELETE FROM notifications
+                        WHERE reservation_id IN (
+                          SELECT id FROM reservations WHERE room_id = %s
+                        )
+                        """,
+                        (room_id,),
                     )
-                    """,
-                    (self.room_id,),
-                )
-                cur.execute(
-                    "DELETE FROM reservations WHERE room_id = %s",
-                    (self.room_id,),
-                )
-                cur.execute("DELETE FROM rooms WHERE id = %s", (self.room_id,))
+                    cur.execute(
+                        "DELETE FROM reservations WHERE room_id = %s",
+                        (room_id,),
+                    )
+                    cur.execute("DELETE FROM rooms WHERE id = %s", (room_id,))
             conn.commit()
 
     def _login(self, email, password):
@@ -150,6 +153,40 @@ class ApiTests(unittest.TestCase):
             "/api/reservations",
             json=self._reservation_payload(attendees),
             headers={"X-CSRFToken": self.docente_csrf},
+        )
+
+    def _create_room(self, capacity, min_students=10):
+        code = f"LAB-SUG-{uuid.uuid4().hex[:6].upper()}"
+        payload = {
+            "code": code,
+            "name": "Sala sugeridor",
+            "building": "Bloque S",
+            "capacity": capacity,
+            "min_students": min_students,
+            "opens_at": "06:00",
+            "closes_at": "22:00",
+            "slot_minutes": 120,
+            "max_hours": 4,
+            "active": True,
+        }
+        response = self.admin_client.post(
+            "/api/rooms",
+            json=payload,
+            headers={"X-CSRFToken": self.admin_csrf},
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+        room_id = response.get_json()["id"]
+        self.extra_room_ids.append(room_id)
+        return room_id, code
+
+    def _suggest(self, attendees=12, start=None, end=None, client=None):
+        return (client or self.docente_client).get(
+            "/api/rooms/suggest",
+            query_string={
+                "start": (start or self.start).isoformat(),
+                "end": (end or self.end).isoformat(),
+                "attendees": attendees,
+            },
         )
 
     def _notification_row(self, reservation_id):
@@ -620,6 +657,155 @@ class ApiTests(unittest.TestCase):
 
         response = self.docente_client.get("/api/admin/notifications")
         self.assertEqual(response.status_code, 403)
+
+    def test_suggest_requires_auth_and_role(self):
+        query = {
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "attendees": 12,
+        }
+        response = app.test_client().get(
+            "/api/rooms/suggest", query_string=query
+        )
+        self.assertEqual(response.status_code, 401)
+
+        response = self.student_client.get(
+            "/api/rooms/suggest", query_string=query
+        )
+        self.assertEqual(response.status_code, 403)
+
+        response = self.docente_client.get(
+            "/api/rooms/suggest", query_string=query
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+
+        response = self.admin_client.get(
+            "/api/rooms/suggest", query_string=query
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+
+    def test_suggest_returns_ordered_rooms(self):
+        room_small, code_small = self._create_room(13)
+        room_medium, code_medium = self._create_room(14)
+
+        response = self._suggest(attendees=12)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        body = response.get_json()
+        items = body["items"]
+
+        self.assertLessEqual(len(items), 3)
+        self.assertGreaterEqual(len(items), 2)
+        self.assertEqual(items[0]["room"]["code"], code_small)
+        self.assertEqual(items[0]["score"], 1)
+        self.assertEqual(
+            items[0]["reason"],
+            "Capacidad más ajustada: 13 puestos para 12 asistentes.",
+        )
+        self.assertEqual(items[1]["room"]["code"], code_medium)
+        self.assertEqual(items[1]["score"], 2)
+        self.assertNotIn("active", items[0]["room"])
+        self.assertEqual(body["total"], len(items))
+
+    def test_suggest_excludes_occupied_room(self):
+        room_small, code_small = self._create_room(13)
+        _room_medium, code_medium = self._create_room(14)
+
+        payload = {
+            "room_id": room_small,
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "attendees": 12,
+            "purpose": "Ocupar sala para el sugeridor",
+        }
+        response = self.docente_client.post(
+            "/api/reservations",
+            json=payload,
+            headers={"X-CSRFToken": self.docente_csrf},
+        )
+        self.assertEqual(response.status_code, 201, response.get_json())
+
+        response = self._suggest(attendees=12)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        codes = [item["room"]["code"] for item in response.get_json()["items"]]
+        self.assertNotIn(code_small, codes)
+        self.assertIn(code_medium, codes)
+
+    def test_suggest_returns_empty_when_no_room_fits(self):
+        response = self._suggest(attendees=999)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        body = response.get_json()
+        self.assertEqual(body["items"], [])
+        self.assertEqual(body["total"], 0)
+
+    def test_suggest_respects_capacity_filter(self):
+        response = self._suggest(attendees=16)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        items = response.get_json()["items"]
+        self.assertTrue(items)
+        for item in items:
+            self.assertGreaterEqual(item["room"]["capacity"], 16)
+            self.assertLessEqual(item["room"]["min_students"], 16)
+
+    def test_suggest_validates_query_params(self):
+        base = {
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "attendees": "12",
+        }
+
+        for field in ("start", "end", "attendees"):
+            params = dict(base)
+            params.pop(field)
+            response = self.docente_client.get(
+                "/api/rooms/suggest", query_string=params
+            )
+            self.assertEqual(response.status_code, 400, response.get_json())
+            self.assertEqual(
+                response.get_json()["error"]["code"], "validation_error"
+            )
+            self.assertIn(
+                field,
+                response.get_json()["error"]["details"]["fields"],
+            )
+
+        params = dict(base)
+        params["start"] = "no-es-fecha"
+        response = self.docente_client.get(
+            "/api/rooms/suggest", query_string=params
+        )
+        self.assertEqual(response.status_code, 400, response.get_json())
+
+        params = dict(base)
+        params["attendees"] = "abc"
+        response = self.docente_client.get(
+            "/api/rooms/suggest", query_string=params
+        )
+        self.assertEqual(response.status_code, 400, response.get_json())
+
+        params = dict(base)
+        params["start"] = self.end.isoformat()
+        params["end"] = self.start.isoformat()
+        response = self.docente_client.get(
+            "/api/rooms/suggest", query_string=params
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertEqual(
+            response.get_json()["error"]["code"], "invalid_time_range"
+        )
+
+        past = datetime.now(TZ) - timedelta(hours=1)
+        params = {
+            "start": past.isoformat(),
+            "end": (past + timedelta(hours=1)).isoformat(),
+            "attendees": "12",
+        }
+        response = self.docente_client.get(
+            "/api/rooms/suggest", query_string=params
+        )
+        self.assertEqual(response.status_code, 422, response.get_json())
+        self.assertEqual(
+            response.get_json()["error"]["code"], "reservation_in_past"
+        )
 
 
 if __name__ == "__main__":
