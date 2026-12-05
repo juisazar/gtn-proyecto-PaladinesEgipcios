@@ -3,7 +3,25 @@ Description: >
   GTN 2026-2 - Proyecto 09 Reservas de laboratorios (Paladines Egipcios).
   Capa 1 - RED: VPC, 2 subredes publicas y 2 privadas en 2 AZ, Internet Gateway,
   tablas de rutas y Security Groups encadenados (ALB -> App -> BD).
+  Capa 2 - DATOS: RDS PostgreSQL cifrado en subredes privadas y tema SNS para
+  alertas de reservas de ultima hora (HU-05).
   Sin NAT Gateway para cumplir el presupuesto (ver docs/decisiones.md).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: "1. Datos que debes llenar"}
+        Parameters: [MiIP, DBPassword, AdminEmail]
+      - Label: {default: "2. Opcionales (dejar como estan)"}
+        Parameters: [DBInstanceClass, DBEngineVersion]
+      - Label: {default: "3. Tags del curso (ya tienen valor)"}
+        Parameters: [NombreEquipo, Proyecto, Ambiente]
+    ParameterLabels:
+      MiIP: {default: "Tu IP publica con /32 (para SSH y Jenkins)"}
+      DBPassword: {default: "Contrasena de la base de datos (solo letras y numeros, 12+)"}
+      AdminEmail: {default: "Correo del administrador (recibe las alertas SNS)"}
+      DBInstanceClass: {default: "Tamano de RDS"}
+      DBEngineVersion: {default: "Version de PostgreSQL (DEJAR VACIO)"}
 
 Parameters:
   NombreEquipo:
@@ -24,6 +42,35 @@ Parameters:
     Description: Tu IP publica en formato CIDR para SSH y Jenkins, p. ej. 181.50.10.20/32
     AllowedPattern: "^(\\d{1,3}\\.){3}\\d{1,3}/\\d{1,2}$"
     ConstraintDescription: Debe ser una IP en formato CIDR, p. ej. 181.50.10.20/32
+  DBPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 12
+    MaxLength: 41
+    AllowedPattern: "^[A-Za-z0-9]+$"
+    Description: Contrasena del usuario maestro de RDS (12-41 letras y numeros, no se muestra)
+    ConstraintDescription: Solo letras y numeros, minimo 12 caracteres
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    AllowedValues: [db.t3.micro, db.t4g.micro]
+    Description: Tamano de la instancia RDS
+  DBEngineVersion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[0-9]+(\\.[0-9]+)*$"
+    ConstraintDescription: Dejar vacio, o escribir solo una version numerica como 16.8
+    Description: >
+      Version exacta de PostgreSQL (p. ej. 16.8). Vacio = la version por defecto que ofrece RDS.
+      Ver las disponibles con: aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"
+  AdminEmail:
+    Type: String
+    Description: Correo del administrador de laboratorios que recibe las alertas de ultima hora
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: Debe ser un correo valido
+
+Conditions:
+  VersionFijada: !Not [!Equals [!Ref DBEngineVersion, ""]]
 
 Resources:
   # ---------------------------------------------------------------- VPC
@@ -215,6 +262,73 @@ Resources:
         - {Key: Proyecto, Value: !Ref Proyecto}
         - {Key: Ambiente, Value: !Ref Ambiente}
 
+  # ================================================================ CAPA 2: DATOS
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subredes privadas para RDS (2 AZ)
+      SubnetIds: [!Ref SubnetPrivadaA, !Ref SubnetPrivadaB]
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-db-subnets"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  BaseDatos:
+    Type: AWS::RDS::DBInstance
+    # Ambiente de laboratorio: al borrar el stack se borra la BD sin snapshot (evita costos)
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      cfn-lint:
+        config:
+          # La clave llega como parametro NoEcho. Pasarla a Secrets Manager es un
+          # hallazgo pendiente de la auditoria de seguridad (Lab 06).
+          ignore_checks: [W1011]
+    Properties:
+      DBInstanceIdentifier: !Sub "gtn-${NombreEquipo}-db"
+      Engine: postgres
+      EngineVersion: !If [VersionFijada, !Ref DBEngineVersion, !Ref "AWS::NoValue"]
+      DBInstanceClass: !Ref DBInstanceClass
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: gtn
+      MasterUsername: gtn
+      MasterUserPassword: !Ref DBPassword
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      VPCSecurityGroups: [!Ref SgDb]
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 1
+      AutoMinorVersionUpgrade: true
+      DeletionProtection: false
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-db"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  TemaAlertas:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "gtn-${NombreEquipo}-alertas"
+      DisplayName: Reservas Labs
+      Tags:
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  SuscripcionAdmin:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref TemaAlertas
+      Protocol: email
+      Endpoint: !Ref AdminEmail
+
 Outputs:
   VPCId:
     Description: VPC del proyecto
@@ -234,3 +348,15 @@ Outputs:
   SgDbId:
     Description: Security Group de RDS
     Value: !Ref SgDb
+  DbEndpoint:
+    Description: Host de RDS (va en DATABASE_URL de la app)
+    Value: !GetAtt BaseDatos.Endpoint.Address
+  DbPort:
+    Description: Puerto de RDS
+    Value: !GetAtt BaseDatos.Endpoint.Port
+  DatabaseUrlSinClave:
+    Description: DATABASE_URL para la app (reemplazar CLAVE por la contrasena)
+    Value: !Sub "postgresql://gtn:CLAVE@${BaseDatos.Endpoint.Address}:${BaseDatos.Endpoint.Port}/gtn"
+  SnsTopicArn:
+    Description: ARN del tema SNS (va en SNS_TOPIC_ARN de la app)
+    Value: !Ref TemaAlertas
