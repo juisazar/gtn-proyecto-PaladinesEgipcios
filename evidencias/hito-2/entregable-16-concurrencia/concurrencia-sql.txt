@@ -1,0 +1,6 @@
+Consulta: SELECT count(*) FROM reservations r JOIN rooms rm ON rm.id = r.room_id WHERE rm.code = 'LAB-CONC-145745-470' AND r.status = 'active' AND r.during && tstzrange('2026-12-06', '2026-12-07', '[)');
+ count 
+-------
+     1
+(1 row)
+
