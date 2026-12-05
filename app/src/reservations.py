@@ -7,6 +7,7 @@ from flask import Blueprint, current_app, jsonify, request
 from auth import csrf_required, get_current_user, role_required
 from db import get_db, set_actor
 from errors import error_response
+from notifications import notify_last_minute
 from serializers import serialize_reservation
 
 bp = Blueprint("reservations", __name__, url_prefix="/api/reservations")
@@ -328,6 +329,7 @@ def create_reservation():
         )
 
     reservation = _fetch_reservation(conn, reservation_id)
+    notify_last_minute(conn, reservation)
     return (
         jsonify(_serialize(reservation, user)),
         201,
@@ -614,4 +616,6 @@ def move_reservation(reservation_id):
         conn.rollback()
         return error_response("invalid_reservation", "La reserva incumple las reglas de la base de datos.", 422)
 
-    return jsonify(_serialize(_fetch_reservation(conn, reservation_id), user))
+    reservation = _fetch_reservation(conn, reservation_id)
+    notify_last_minute(conn, reservation)
+    return jsonify(_serialize(reservation, user))

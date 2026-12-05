@@ -8,6 +8,7 @@ from auth import bp as auth_bp
 from availability import bp as availability_bp
 from db import close_db, get_db
 from errors import register_error_handlers
+from notifications import bp as notifications_bp
 from reservations import bp as reservations_bp
 from rooms import bp as rooms_bp
 
@@ -34,6 +35,7 @@ def create_app():
         DEFAULT_MAX_HOURS=int(os.getenv("DEFAULT_MAX_HOURS", "4")),
         AWS_REGION=os.getenv("AWS_REGION", "us-east-1"),
         SNS_TOPIC_ARN=os.getenv("SNS_TOPIC_ARN", ""),
+        ALERT_EMAIL=os.getenv("ALERT_EMAIL", ""),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "0") == "1",
@@ -42,6 +44,7 @@ def create_app():
     app.register_blueprint(auth_bp)
     app.register_blueprint(rooms_bp)
     app.register_blueprint(availability_bp)
+    app.register_blueprint(notifications_bp)
     app.register_blueprint(reservations_bp)
     app.teardown_appcontext(close_db)
     register_error_handlers(app)
