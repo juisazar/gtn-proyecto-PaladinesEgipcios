@@ -3,7 +3,7 @@
 **Versión:** 1.0 (borrador para aprobación)
 **Responsable:** Miguel Angel Galvis Torres
 **Revisores:** Juan Diego Isaza Ramírez · Samuel Gómez Giraldo
-**Última actualización:** 2026-11-27
+**Última actualización:** 2026-12-05
 **Estado:** Para aprobar en PR antes de implementar
 
 ---
@@ -646,6 +646,10 @@ Solo admin.
 ```
 
 La app crea las notificaciones; este endpoint solo las consulta.
+
+- Si `SNS_TOPIC_ARN` está vacío, la notificación queda `pending` sin enviar correo.
+- Si SNS falla, la reserva se crea igual y la notificación queda `failed` con el detalle del error.
+- El destinatario se toma de `ALERT_EMAIL` o, si está vacío, del primer administrador activo.
 
 ---
 

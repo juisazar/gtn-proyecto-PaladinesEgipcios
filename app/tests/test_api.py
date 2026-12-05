@@ -1,14 +1,19 @@
+import logging
 import os
 import unittest
 import uuid
 from datetime import datetime, timedelta
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 import psycopg
 from werkzeug.security import generate_password_hash
 
 from app import app
+from db import get_db
 from init_db import _seed_users
+from notifications import notify_last_minute
+from reservations import _fetch_reservation
 
 TZ = ZoneInfo("America/Bogota")
 
@@ -16,7 +21,13 @@ TZ = ZoneInfo("America/Bogota")
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        app.config.update(TESTING=True)
+        app.config.update(
+            TESTING=True,
+            SNS_TOPIC_ARN="",
+            ALERT_EMAIL=os.getenv("SEED_ADMIN_EMAIL", "admin@example.com"),
+            LAST_MINUTE_HOURS=24,
+        )
+        logging.getLogger("notifications").setLevel(logging.CRITICAL)
         _seed_users()
 
     def setUp(self):
@@ -139,6 +150,35 @@ class ApiTests(unittest.TestCase):
             "/api/reservations",
             json=self._reservation_payload(attendees),
             headers={"X-CSRFToken": self.docente_csrf},
+        )
+
+    def _notification_row(self, reservation_id):
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT status, recipient, sent_at, detail
+                    FROM notifications
+                    WHERE reservation_id = %s
+                    """,
+                    (reservation_id,),
+                )
+                return cur.fetchone()
+
+    def _set_sns(self, topic_arn, alert_email="admin@example.com"):
+        previous = (
+            app.config.get("SNS_TOPIC_ARN"),
+            app.config.get("ALERT_EMAIL"),
+        )
+        app.config.update(
+            SNS_TOPIC_ARN=topic_arn,
+            ALERT_EMAIL=alert_email,
+        )
+        self.addCleanup(
+            lambda: app.config.update(
+                SNS_TOPIC_ARN=previous[0],
+                ALERT_EMAIL=previous[1],
+            )
         )
 
     def test_health_and_ready(self):
@@ -454,6 +494,132 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn(self.room_id, [item["room"]["id"] for item in response.get_json()["items"]])
+
+
+    def test_create_reservation_calls_last_minute_notification(self):
+        with mock.patch("reservations.notify_last_minute") as notify:
+            response = self._create_reservation()
+        self.assertEqual(response.status_code, 201, response.get_json())
+        notify.assert_called_once()
+
+    def test_last_minute_notification_is_sent(self):
+        self._set_sns("arn:aws:sns:us-east-1:123456789012:test")
+        start = datetime.now(TZ) + timedelta(hours=1)
+        reservation_id = self._insert_reservation(
+            start, start + timedelta(hours=1)
+        )
+
+        with mock.patch("notifications.boto3.client") as client:
+            client.return_value.publish.return_value = {"MessageId": "msg-123"}
+            with app.app_context():
+                conn = get_db()
+                reservation = _fetch_reservation(conn, reservation_id)
+                notify_last_minute(conn, reservation)
+
+        row = self._notification_row(reservation_id)
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], "sent")
+        self.assertEqual(row[1], "admin@example.com")
+        self.assertIsNotNone(row[2])
+        self.assertEqual(row[3], "msg-123")
+        client.return_value.publish.assert_called_once()
+        kwargs = client.return_value.publish.call_args.kwargs
+        self.assertEqual(
+            kwargs["TopicArn"],
+            "arn:aws:sns:us-east-1:123456789012:test",
+        )
+        self.assertIn("Reserva de última hora", kwargs["Subject"])
+
+    def test_last_minute_notification_failure_is_recorded(self):
+        self._set_sns("arn:aws:sns:us-east-1:123456789012:test")
+        start = datetime.now(TZ) + timedelta(hours=1)
+        reservation_id = self._insert_reservation(
+            start, start + timedelta(hours=1)
+        )
+
+        with mock.patch("notifications.boto3.client") as client:
+            client.return_value.publish.side_effect = Exception("SNS caído")
+            with app.app_context():
+                conn = get_db()
+                reservation = _fetch_reservation(conn, reservation_id)
+                notify_last_minute(conn, reservation)
+
+        row = self._notification_row(reservation_id)
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], "failed")
+        self.assertEqual(row[3], "Error al publicar en SNS")
+
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT status FROM reservations WHERE id = %s",
+                    (reservation_id,),
+                )
+                self.assertEqual(cur.fetchone()[0], "active")
+
+    def test_notification_not_created_outside_last_minute_window(self):
+        self._set_sns("arn:aws:sns:us-east-1:123456789012:test")
+        start = datetime.now(TZ) + timedelta(hours=48)
+        reservation_id = self._insert_reservation(
+            start, start + timedelta(hours=1)
+        )
+
+        with mock.patch("notifications.boto3.client") as client:
+            with app.app_context():
+                conn = get_db()
+                reservation = _fetch_reservation(conn, reservation_id)
+                notify_last_minute(conn, reservation)
+
+        self.assertIsNone(self._notification_row(reservation_id))
+        client.assert_not_called()
+
+    def test_notification_stays_pending_without_sns_topic(self):
+        self._set_sns("")
+        start = datetime.now(TZ) + timedelta(hours=1)
+        reservation_id = self._insert_reservation(
+            start, start + timedelta(hours=1)
+        )
+
+        with mock.patch("notifications.boto3.client") as client:
+            with app.app_context():
+                conn = get_db()
+                reservation = _fetch_reservation(conn, reservation_id)
+                notify_last_minute(conn, reservation)
+
+        row = self._notification_row(reservation_id)
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], "pending")
+        client.assert_not_called()
+
+    def test_admin_can_list_notifications(self):
+        start = datetime.now(TZ) + timedelta(hours=1)
+        reservation_id = self._insert_reservation(
+            start, start + timedelta(hours=1)
+        )
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO notifications
+                      (reservation_id, kind, recipient, status)
+                    VALUES (%s, 'last_minute', %s, 'pending')
+                    """,
+                    (reservation_id, "admin@example.com"),
+                )
+            conn.commit()
+
+        response = self.admin_client.get("/api/admin/notifications")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        body = response.get_json()
+        self.assertTrue(
+            any(
+                item["reservation_id"] == reservation_id
+                for item in body["items"]
+            )
+        )
+
+        response = self.docente_client.get("/api/admin/notifications")
+        self.assertEqual(response.status_code, 403)
 
 
 if __name__ == "__main__":
