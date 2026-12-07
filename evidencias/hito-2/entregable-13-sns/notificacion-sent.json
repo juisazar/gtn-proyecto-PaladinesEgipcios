@@ -1,0 +1,13 @@
+{
+  "reservation_id": 301,
+  "room_id": 498,
+  "start": "2026-12-05T16:00:00-05:00",
+  "end": "2026-12-05T17:00:00-05:00",
+  "notification": {
+    "id": 89,
+    "recipient": "mgalvist@unal.edu.co",
+    "status": "sent",
+    "sent_at": "2026-12-05 15:49:06.576334-05:00",
+    "detail": "a051d940-6ded-5e8f-a3e6-bace16e86400"
+  }
+}
