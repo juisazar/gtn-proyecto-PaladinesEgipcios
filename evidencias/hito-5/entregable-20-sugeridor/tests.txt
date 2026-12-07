@@ -1,0 +1,48 @@
+Ya existe: admin@example.com
+Ya existe: docente@example.com
+Ya existe: estudiante@example.com
+Usuarios creados: 0
+test_admin_can_list_notifications (test_api.ApiTests.test_admin_can_list_notifications) ... ok
+test_admin_can_update_and_deactivate_room (test_api.ApiTests.test_admin_can_update_and_deactivate_room) ... ok
+test_attendees_above_capacity_returns_422 (test_api.ApiTests.test_attendees_above_capacity_returns_422) ... ok
+test_attendees_below_minimum_returns_422 (test_api.ApiTests.test_attendees_below_minimum_returns_422) ... ok
+test_availability_building_filter (test_api.ApiTests.test_availability_building_filter) ... ok
+test_availability_public_slots_and_privacy (test_api.ApiTests.test_availability_public_slots_and_privacy) ... ok
+test_availability_rejects_ranges_over_14_days_and_filters_capacity (test_api.ApiTests.test_availability_rejects_ranges_over_14_days_and_filters_capacity) ... ok
+test_cancel_after_deadline_fails_but_admin_can_cancel (test_api.ApiTests.test_cancel_after_deadline_fails_but_admin_can_cancel) ... ok
+test_cancel_reservation_and_audit_event (test_api.ApiTests.test_cancel_reservation_and_audit_event) ... ok
+test_cancel_twice_returns_422 (test_api.ApiTests.test_cancel_twice_returns_422) ... ok
+test_create_reservation_calls_last_minute_notification (test_api.ApiTests.test_create_reservation_calls_last_minute_notification) ... ok
+test_create_reservation_returns_201 (test_api.ApiTests.test_create_reservation_returns_201) ... ok
+test_docente_cannot_scope_all (test_api.ApiTests.test_docente_cannot_scope_all) ... ok
+test_duplicate_room_code_returns_409 (test_api.ApiTests.test_duplicate_room_code_returns_409) ... ok
+test_get_reservation_detail (test_api.ApiTests.test_get_reservation_detail) ... ok
+test_health_and_ready (test_api.ApiTests.test_health_and_ready) ... ok
+test_invalid_room_returns_404 (test_api.ApiTests.test_invalid_room_returns_404) ... ok
+test_last_minute_notification_failure_is_recorded (test_api.ApiTests.test_last_minute_notification_failure_is_recorded) ... ok
+test_last_minute_notification_is_sent (test_api.ApiTests.test_last_minute_notification_is_sent) ... ok
+test_list_reservations_returns_created (test_api.ApiTests.test_list_reservations_returns_created) ... ok
+test_move_cancelled_reservation_returns_422 (test_api.ApiTests.test_move_cancelled_reservation_returns_422) ... ok
+test_move_deadline_and_past_validation (test_api.ApiTests.test_move_deadline_and_past_validation) ... ok
+test_move_overlap_returns_409_and_keeps_original (test_api.ApiTests.test_move_overlap_returns_409_and_keeps_original) ... ok
+test_move_reservation_preserves_id_and_audits (test_api.ApiTests.test_move_reservation_preserves_id_and_audits) ... ok
+test_notification_not_created_outside_last_minute_window (test_api.ApiTests.test_notification_not_created_outside_last_minute_window) ... ok
+test_notification_stays_pending_without_sns_topic (test_api.ApiTests.test_notification_stays_pending_without_sns_topic) ... ok
+test_other_docente_cannot_cancel_reservation (test_api.ApiTests.test_other_docente_cannot_cancel_reservation) ... ok
+test_overlap_returns_409 (test_api.ApiTests.test_overlap_returns_409) ... ok
+test_public_rooms (test_api.ApiTests.test_public_rooms) ... ok
+test_student_cannot_cancel (test_api.ApiTests.test_student_cannot_cancel) ... ok
+test_student_cannot_create_room (test_api.ApiTests.test_student_cannot_create_room) ... ok
+test_student_cannot_reserve (test_api.ApiTests.test_student_cannot_reserve) ... ok
+test_suggest_excludes_occupied_room (test_api.ApiTests.test_suggest_excludes_occupied_room) ... ok
+test_suggest_requires_auth_and_role (test_api.ApiTests.test_suggest_requires_auth_and_role) ... ok
+test_suggest_respects_capacity_filter (test_api.ApiTests.test_suggest_respects_capacity_filter) ... ok
+test_suggest_returns_empty_when_no_room_fits (test_api.ApiTests.test_suggest_returns_empty_when_no_room_fits) ... ok
+test_suggest_returns_ordered_rooms (test_api.ApiTests.test_suggest_returns_ordered_rooms) ... ok
+test_suggest_validates_query_params (test_api.ApiTests.test_suggest_validates_query_params) ... ok
+test_unauthenticated_cannot_reserve (test_api.ApiTests.test_unauthenticated_cannot_reserve) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 19.352s
+
+OK
