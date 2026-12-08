@@ -1,0 +1,8 @@
+Sala de prueba: LAB-CONC-033641-35161 (id 4)
+Franja: 2026-12-08T08:00:00-05:00 -> 2026-12-08T10:00:00-05:00
+POST 1: 201
+POST 2: 409
+Reserva creada: 1
+Conflicto: reservation_overlap
+Reservas activas en la franja: 1
+OK: concurrencia verificada
