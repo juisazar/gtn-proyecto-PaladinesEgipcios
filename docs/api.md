@@ -731,7 +731,7 @@ ALTER TABLE reservations
 - La API captura esa excepción y responde **409** con `error.code = "reservation_overlap"`.
 - La prueba oficial son dos `POST /api/reservations` simultáneos: exactamente uno debe devolver **201** y el otro **409**.
 - La evidencia debe incluir la salida del script y una consulta SQL con `count(*) = 1` para la franja.
-- El script de concurrencia se implementa en el entregable #16 (`tests/concurrencia.sh`).
+- El script de concurrencia está implementado en `tests/concurrencia.sh` y su evidencia está en `evidencias/hito-2/entregable-16-concurrencia/`.
 
 ---
 
