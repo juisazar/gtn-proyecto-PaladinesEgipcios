@@ -38,7 +38,8 @@ aws cloudformation deploy \
 | `DBInstanceClass` | `db.t3.micro` (por defecto) | Tamaño de RDS |
 | `DBEngineVersion` | vacío (por defecto) | Vacío = RDS usa su versión por defecto de PostgreSQL. Para fijar una, consultar las disponibles con `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"` |
 | `AdminEmail` | `admin@unal.edu.co` | Recibe las alertas de reservas de última hora (HU-05) |
-| `InstanceType` | `t3.micro` | Tamaño de la EC2 |
+| `InstalarJenkins` | `no` | `si` instala Jenkins en la EC2 (puerto 8080, solo desde `MiIP`) para el despliegue automático |
+| `InstanceType` | `t3.micro` | Tamaño de la EC2. Con Jenkins usar `t3.small` (Jenkins + app no caben bien en 1 GB) |
 | `KeyName` | `vockey` | Llave SSH del Learner Lab |
 | `InstanceProfileName` | `LabInstanceProfile` | Rol de la EC2: permite publicar en SNS sin access keys |
 | `RepoUrl`, `RamaGit` | repo del equipo, `main` | Qué código despliega la EC2. Para probar una rama antes del merge, poner su nombre |
@@ -53,6 +54,15 @@ aws cloudformation deploy \
 
 Log del despliegue: `sudo tail -f /var/log/gtn-userdata.log` (termina con `DESPLIEGUE TERMINADO`).
 Contraseñas de los usuarios demo: `cat ~/credenciales-demo.txt` (solo dentro de la EC2).
+
+## Jenkins (despliegue automático)
+Con `InstalarJenkins = si`, la EC2 instala Jenkins al final del UserData (el log termina con `JENKINS LISTO en el puerto 8080`) y deja una copia del `.env` en `/var/lib/jenkins/gtn.env`.
+
+- URL: Output `UrlJenkins` (solo accesible desde `MiIP`).
+- Contraseña inicial: `sudo cat /var/lib/jenkins/secrets/initialAdminPassword`.
+- Job: *Pipeline script from SCM* → este repo → rama `*/main` → `Jenkinsfile`.
+- El `Jenkinsfile` revisa el repo cada ~2 min (*polling*): valida la IaC con `cfn-lint`, construye la imagen, aplica `schema.sql` en RDS, reemplaza el contenedor y verifica `/health` y `/ready` en el puerto 80.
+- Se usa *polling* y no *webhook* porque el puerto 8080 solo está abierto para `MiIP`; abrirlo a GitHub ampliaría la superficie de ataque.
 
 ## Ver los Outputs
 ```bash
@@ -71,6 +81,6 @@ aws cloudformation wait stack-delete-complete --stack-name gtn-paladines-egipcio
 |---|---|
 | Red | 0 USD: VPC, subredes, rutas, IGW y SG son gratuitos. Sin NAT Gateway (≈ 32 USD/mes) |
 | Datos | RDS db.t3.micro ≈ 0.018 USD/h + 20 GB gp3 ≈ 2.30 USD/mes · SNS: los primeros 1.000 correos/mes son gratis |
-| Cómputo | EC2 t3.micro ≈ 0.0104 USD/h + 20 GB gp3 · ALB ≈ 0.0225 USD/h + LCU · IP pública ≈ 0.005 USD/h |
+| Cómputo | EC2 t3.micro ≈ 0.0104 USD/h (t3.small ≈ 0.0208 USD/h con Jenkins) + 20 GB gp3 · ALB ≈ 0.0225 USD/h + LCU · IP pública ≈ 0.005 USD/h |
 
 RDS cobra por hora mientras exista, así que **se destruye el stack al terminar cada sesión**. El detalle del costo total está en `docs/costos.md`.
