@@ -6,7 +6,7 @@ Todo el entorno vive en **un solo template**, `iac/main.yaml`, organizado por ca
 |---|---|---|
 | 1. Red | ✅ Entregable 10 | VPC, 2 subredes públicas + 2 privadas (2 AZ), Internet Gateway, rutas, SG del ALB, de la app y de la BD |
 | 2. Datos | ✅ Entregable 12 | RDS PostgreSQL (versión por defecto de RDS, db.t3.micro, cifrado, subred privada, sin acceso público), tema SNS con suscripción por correo |
-| 3. Cómputo | ⏳ Entregable 14 | EC2 con UserData, ALB, Target Group, Listener |
+| 3. Cómputo | ✅ Entregable 14 | EC2 Amazon Linux 2023 con UserData (Docker, esquema en RDS, app y usuarios demo), ALB en 2 AZ, Target Group con health check en `/health`, Listener HTTP 80 |
 
 Se usa un solo archivo (y no stacks anidados) porque el comando del curso despliega `iac/main.yaml` directamente; los stacks anidados exigirían subir los templates a S3 con `aws cloudformation package`.
 
@@ -25,7 +25,8 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides MiIP=<tu-ip>/32 DBPassword=<clave-12+> AdminEmail=<correo-admin>
 ```
-- La creación tarda unos **8 a 10 minutos** (RDS es lo más lento).
+- La creación tarda unos **10 a 12 minutos** (RDS es lo más lento). Cuando la pila llega a CREATE_COMPLETE, la EC2 todavía necesita **3 a 5 minutos** más para construir la imagen y arrancar la app.
+- La URL de la app sale en el Output `UrlApp`.
 - AWS envía un correo a `AdminEmail` con el asunto *AWS Notification - Subscription Confirmation*: hay que abrirlo y hacer clic en **Confirm subscription**, o las alertas no llegan.
 - La contraseña de la BD **no se escribe en ningún archivo del repo**: se pasa como parámetro `NoEcho`.
 
@@ -37,7 +38,21 @@ aws cloudformation deploy \
 | `DBInstanceClass` | `db.t3.micro` (por defecto) | Tamaño de RDS |
 | `DBEngineVersion` | vacío (por defecto) | Vacío = RDS usa su versión por defecto de PostgreSQL. Para fijar una, consultar las disponibles con `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"` |
 | `AdminEmail` | `admin@unal.edu.co` | Recibe las alertas de reservas de última hora (HU-05) |
+| `InstanceType` | `t3.micro` | Tamaño de la EC2 |
+| `KeyName` | `vockey` | Llave SSH del Learner Lab |
+| `InstanceProfileName` | `LabInstanceProfile` | Rol de la EC2: permite publicar en SNS sin access keys |
+| `RepoUrl`, `RamaGit` | repo del equipo, `main` | Qué código despliega la EC2. Para probar una rama antes del merge, poner su nombre |
 | `NombreEquipo`, `Proyecto`, `Ambiente` | ya tienen valor por defecto | Tags obligatorios |
+
+## Qué hace la EC2 al arrancar (UserData)
+1. Instala Docker, los plugins compose y buildx, y crea 1 GB de swap (el build no cabe en 1 GB de RAM sin swap).
+2. Clona el repo (`RepoUrl`, rama `RamaGit`) en `/opt/gtn`.
+3. Escribe `app/.env` con el endpoint de RDS, el ARN de SNS y claves aleatorias (`SECRET_KEY` y contraseñas de los usuarios demo).
+4. Carga `app/db/schema.sql` en RDS con `psql` desde un contenedor temporal (el esquema es idempotente).
+5. Levanta la app con `docker compose -f docker-compose.aws.yml up -d --build` y crea los usuarios demo con `init_db.py`.
+
+Log del despliegue: `sudo tail -f /var/log/gtn-userdata.log` (termina con `DESPLIEGUE TERMINADO`).
+Contraseñas de los usuarios demo: `cat ~/credenciales-demo.txt` (solo dentro de la EC2).
 
 ## Ver los Outputs
 ```bash
@@ -56,5 +71,6 @@ aws cloudformation wait stack-delete-complete --stack-name gtn-paladines-egipcio
 |---|---|
 | Red | 0 USD: VPC, subredes, rutas, IGW y SG son gratuitos. Sin NAT Gateway (≈ 32 USD/mes) |
 | Datos | RDS db.t3.micro ≈ 0.018 USD/h + 20 GB gp3 ≈ 2.30 USD/mes · SNS: los primeros 1.000 correos/mes son gratis |
+| Cómputo | EC2 t3.micro ≈ 0.0104 USD/h + 20 GB gp3 · ALB ≈ 0.0225 USD/h + LCU · IP pública ≈ 0.005 USD/h |
 
 RDS cobra por hora mientras exista, así que **se destruye el stack al terminar cada sesión**. El detalle del costo total está en `docs/costos.md`.
