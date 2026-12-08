@@ -468,6 +468,13 @@ Resources:
                 usermod -aG docker jenkins
                 # Jenkins usa una copia del .env para desplegar (solo el usuario jenkins la puede leer)
                 install -o jenkins -g jenkins -m 600 $APP_DIR/app/.env /var/lib/jenkins/gtn.env
+                # En AL2023 /tmp es tmpfs (50% de la RAM, < 1 GB): Jenkins lo ve "lleno" y desconecta
+                # su nodo. Se usa una carpeta temporal en el disco EBS de 20 GB.
+                install -d -o jenkins -g jenkins /var/lib/jenkins/tmp
+                mkdir -p /etc/systemd/system/jenkins.service.d
+                printf '[Service]\nEnvironment="JAVA_OPTS=-Djava.awt.headless=true -Djava.io.tmpdir=/var/lib/jenkins/tmp"\n' \
+                  > /etc/systemd/system/jenkins.service.d/override.conf
+                systemctl daemon-reload
                 systemctl enable --now jenkins
                 if systemctl is-active --quiet jenkins; then echo "JENKINS LISTO en el puerto 8080"; else echo "JENKINS FALLO"; fi
               )
