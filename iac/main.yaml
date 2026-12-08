@@ -14,7 +14,7 @@ Metadata:
       - Label: {default: "1. Datos que debes llenar"}
         Parameters: [MiIP, DBPassword, AdminEmail]
       - Label: {default: "2. Opcionales (dejar como estan)"}
-        Parameters: [DBInstanceClass, DBEngineVersion, InstanceType, KeyName, InstanceProfileName, RepoUrl, RamaGit, LatestAmiId]
+        Parameters: [InstalarJenkins, InstanceType, DBInstanceClass, DBEngineVersion, KeyName, InstanceProfileName, RepoUrl, RamaGit, LatestAmiId]
       - Label: {default: "3. Tags del curso (ya tienen valor)"}
         Parameters: [NombreEquipo, Proyecto, Ambiente]
     ParameterLabels:
@@ -23,7 +23,8 @@ Metadata:
       AdminEmail: {default: "Correo del administrador (recibe las alertas SNS)"}
       DBInstanceClass: {default: "Tamano de RDS"}
       DBEngineVersion: {default: "Version de PostgreSQL (DEJAR VACIO)"}
-      InstanceType: {default: "Tamano de la EC2"}
+      InstalarJenkins: {default: "Instalar Jenkins en la EC2 (si = usar t3.small)"}
+      InstanceType: {default: "Tamano de la EC2 (t3.small si se instala Jenkins)"}
       KeyName: {default: "Llave SSH (vockey en el Learner Lab)"}
       InstanceProfileName: {default: "Perfil IAM de la EC2 (LabInstanceProfile en el Learner Lab)"}
       RepoUrl: {default: "Repositorio que clona la EC2"}
@@ -76,6 +77,11 @@ Parameters:
     AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
     ConstraintDescription: Debe ser un correo valido
 
+  InstalarJenkins:
+    Type: String
+    Default: "no"
+    AllowedValues: ["no", "si"]
+    Description: Instala Jenkins (puerto 8080, solo desde MiIP) para el despliegue automatico (Lab 04)
   InstanceType:
     Type: String
     Default: t3.micro
@@ -450,6 +456,22 @@ Resources:
             done
             docker compose -f docker-compose.aws.yml exec -T app python init_db.py
             echo "DESPLIEGUE TERMINADO"
+
+            # 6. Jenkins (opcional, Lab 04). Si falla, la app sigue funcionando
+            if [ "${InstalarJenkins}" = "si" ]; then
+              (
+                set +e
+                dnf install -y fontconfig java-21-amazon-corretto-headless python3-pip
+                curl -fsSL -o /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/rpm-stable/jenkins.repo \
+                  || curl -fsSL -o /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo
+                dnf install -y jenkins
+                usermod -aG docker jenkins
+                # Jenkins usa una copia del .env para desplegar (solo el usuario jenkins la puede leer)
+                install -o jenkins -g jenkins -m 600 $APP_DIR/app/.env /var/lib/jenkins/gtn.env
+                systemctl enable --now jenkins
+                if systemctl is-active --quiet jenkins; then echo "JENKINS LISTO en el puerto 8080"; else echo "JENKINS FALLO"; fi
+              )
+            fi
           - DbHost: !GetAtt BaseDatos.Endpoint.Address
             DbPort: !GetAtt BaseDatos.Endpoint.Port
       Tags:
@@ -546,3 +568,6 @@ Outputs:
   Ec2IpPublica:
     Description: IP publica de la EC2 (solo para SSH desde MiIP)
     Value: !GetAtt ServidorApp.PublicIp
+  UrlJenkins:
+    Description: Jenkins (solo si InstalarJenkins = si; accesible solo desde MiIP)
+    Value: !Sub "http://${ServidorApp.PublicIp}:8080"
