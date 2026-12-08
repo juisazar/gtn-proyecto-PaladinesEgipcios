@@ -1,0 +1,50 @@
+# Compose para AWS (entregable 14).
+# Solo levanta la app: la base de datos es RDS (no el contenedor db del compose local).
+# Uso en la EC2:  docker compose -f docker-compose.aws.yml up -d --build
+# Las variables salen del archivo .env que crea el UserData de iac/main.yaml.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Falta DATABASE_URL (endpoint de RDS)}
+      SECRET_KEY: ${SECRET_KEY:?Falta SECRET_KEY}
+      APP_TIMEZONE: ${APP_TIMEZONE:-America/Bogota}
+      LAST_MINUTE_HOURS: ${LAST_MINUTE_HOURS:-24}
+      CANCEL_DEADLINE_HOURS: ${CANCEL_DEADLINE_HOURS:-2}
+      DEFAULT_SLOT_MINUTES: ${DEFAULT_SLOT_MINUTES:-120}
+      DEFAULT_MAX_HOURS: ${DEFAULT_MAX_HOURS:-4}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Falta SEED_ADMIN_PASSWORD}
+      SEED_DOCENTE_EMAIL: ${SEED_DOCENTE_EMAIL:-docente@example.com}
+      SEED_DOCENTE_PASSWORD: ${SEED_DOCENTE_PASSWORD:?Falta SEED_DOCENTE_PASSWORD}
+      SEED_ESTUDIANTE_EMAIL: ${SEED_ESTUDIANTE_EMAIL:-estudiante@example.com}
+      SEED_ESTUDIANTE_PASSWORD: ${SEED_ESTUDIANTE_PASSWORD:?Falta SEED_ESTUDIANTE_PASSWORD}
+    ports:
+      - "${APP_PORT:-80}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

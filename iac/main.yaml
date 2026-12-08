@@ -5,6 +5,7 @@ Description: >
   tablas de rutas y Security Groups encadenados (ALB -> App -> BD).
   Capa 2 - DATOS: RDS PostgreSQL cifrado en subredes privadas y tema SNS para
   alertas de reservas de ultima hora (HU-05).
+  Capa 3 - COMPUTO: EC2 con Docker (UserData) detras de un ALB en 2 AZ.
   Sin NAT Gateway para cumplir el presupuesto (ver docs/decisiones.md).
 
 Metadata:
@@ -13,7 +14,7 @@ Metadata:
       - Label: {default: "1. Datos que debes llenar"}
         Parameters: [MiIP, DBPassword, AdminEmail]
       - Label: {default: "2. Opcionales (dejar como estan)"}
-        Parameters: [DBInstanceClass, DBEngineVersion]
+        Parameters: [DBInstanceClass, DBEngineVersion, InstanceType, KeyName, InstanceProfileName, RepoUrl, RamaGit, LatestAmiId]
       - Label: {default: "3. Tags del curso (ya tienen valor)"}
         Parameters: [NombreEquipo, Proyecto, Ambiente]
     ParameterLabels:
@@ -22,6 +23,12 @@ Metadata:
       AdminEmail: {default: "Correo del administrador (recibe las alertas SNS)"}
       DBInstanceClass: {default: "Tamano de RDS"}
       DBEngineVersion: {default: "Version de PostgreSQL (DEJAR VACIO)"}
+      InstanceType: {default: "Tamano de la EC2"}
+      KeyName: {default: "Llave SSH (vockey en el Learner Lab)"}
+      InstanceProfileName: {default: "Perfil IAM de la EC2 (LabInstanceProfile en el Learner Lab)"}
+      RepoUrl: {default: "Repositorio que clona la EC2"}
+      RamaGit: {default: "Rama que despliega la EC2 (main, o tu rama para probar antes del merge)"}
+      LatestAmiId: {default: "AMI Amazon Linux 2023 (no cambiar)"}
 
 Parameters:
   NombreEquipo:
@@ -68,6 +75,32 @@ Parameters:
     Description: Correo del administrador de laboratorios que recibe las alertas de ultima hora
     AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
     ConstraintDescription: Debe ser un correo valido
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small]
+    Description: Tamano de la EC2 de la app
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Default: vockey
+    Description: Llave SSH para entrar a la EC2
+  InstanceProfileName:
+    Type: String
+    Default: LabInstanceProfile
+    Description: Perfil IAM existente (el Learner Lab no deja crear roles). Da permiso de publicar en SNS sin access keys
+  RepoUrl:
+    Type: String
+    Default: https://github.com/juisazar/gtn-proyecto-PaladinesEgipcios.git
+    Description: URL publica del repositorio
+  RamaGit:
+    Type: String
+    Default: main
+    Description: Rama que se clona y despliega
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Ultima AMI de Amazon Linux 2023 (se resuelve sola)
 
 Conditions:
   VersionFijada: !Not [!Equals [!Ref DBEngineVersion, ""]]
@@ -329,6 +362,150 @@ Resources:
       Protocol: email
       Endpoint: !Ref AdminEmail
 
+  # ================================================================ CAPA 3: COMPUTO
+  ServidorApp:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      IamInstanceProfile: !Ref InstanceProfileName
+      SubnetId: !Ref SubnetPublicaA
+      SecurityGroupIds: [!Ref SgApp]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      MetadataOptions:
+        HttpTokens: required
+        # 2 saltos: el contenedor Docker tambien necesita leer las credenciales del rol (SNS)
+        HttpPutResponseHopLimit: 2
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Despliegue automatico de la app (entregable 14). Log: /var/log/gtn-userdata.log
+            set -euxo pipefail
+            exec > >(tee -a /var/log/gtn-userdata.log) 2>&1
+
+            # 1. Docker + plugins compose y buildx (+ swap para que el build quepa en 1 GB de RAM)
+            dnf install -y docker git
+            systemctl enable --now docker
+            usermod -aG docker ec2-user
+            mkdir -p /usr/local/lib/docker/cli-plugins
+            curl -fsSL https://github.com/docker/compose/releases/download/v2.32.1/docker-compose-linux-x86_64 \
+              -o /usr/local/lib/docker/cli-plugins/docker-compose
+            curl -fsSL https://github.com/docker/buildx/releases/download/v0.19.3/buildx-v0.19.3.linux-amd64 \
+              -o /usr/local/lib/docker/cli-plugins/docker-buildx
+            chmod +x /usr/local/lib/docker/cli-plugins/*
+            if [ ! -f /swapfile ]; then
+              dd if=/dev/zero of=/swapfile bs=1M count=1024
+              chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+              echo "/swapfile swap swap defaults 0 0" >> /etc/fstab
+            fi
+
+            # 2. Codigo
+            APP_DIR=/opt/gtn
+            rm -rf $APP_DIR
+            git clone --depth 1 --branch "${RamaGit}" "${RepoUrl}" $APP_DIR
+            cd $APP_DIR/app
+
+            # 3. .env con los datos de RDS y SNS que salen de este mismo stack
+            SEED_PW_ADMIN=$(openssl rand -hex 8)
+            SEED_PW_DOCENTE=$(openssl rand -hex 8)
+            SEED_PW_ESTUDIANTE=$(openssl rand -hex 8)
+            umask 077
+            cat > .env <<ENVEOF
+            APP_PORT=80
+            DATABASE_URL=postgresql://gtn:${DBPassword}@${DbHost}:${DbPort}/gtn
+            SECRET_KEY=$(openssl rand -hex 32)
+            AWS_REGION=${AWS::Region}
+            SNS_TOPIC_ARN=${TemaAlertas}
+            ALERT_EMAIL=${AdminEmail}
+            SESSION_COOKIE_SECURE=0
+            SEED_ADMIN_PASSWORD=$SEED_PW_ADMIN
+            SEED_DOCENTE_PASSWORD=$SEED_PW_DOCENTE
+            SEED_ESTUDIANTE_PASSWORD=$SEED_PW_ESTUDIANTE
+            ENVEOF
+            cat > /home/ec2-user/credenciales-demo.txt <<CREDEOF
+            Usuarios de la demo (generados al crear el stack):
+            admin@example.com       $SEED_PW_ADMIN
+            docente@example.com     $SEED_PW_DOCENTE
+            estudiante@example.com  $SEED_PW_ESTUDIANTE
+            CREDEOF
+            chown ec2-user:ec2-user /home/ec2-user/credenciales-demo.txt
+            umask 022
+
+            # 4. Esquema en RDS (idempotente: usa IF NOT EXISTS). psql corre en un contenedor temporal
+            for i in $(seq 1 30); do
+              docker run --rm -v "$APP_DIR/app/db/schema.sql:/schema.sql:ro" postgres:18-alpine \
+                psql "postgresql://gtn:${DBPassword}@${DbHost}:${DbPort}/gtn" -v ON_ERROR_STOP=1 -f /schema.sql && break
+              echo "RDS aun no responde, reintento $i/30"; sleep 10
+            done
+
+            # 5. App + usuarios de la demo
+            docker compose -f docker-compose.aws.yml up -d --build
+            for i in $(seq 1 30); do
+              curl -fs http://localhost/health && break
+              sleep 5
+            done
+            docker compose -f docker-compose.aws.yml exec -T app python init_db.py
+            echo "DESPLIEGUE TERMINADO"
+          - DbHost: !GetAtt BaseDatos.Endpoint.Address
+            DbPort: !GetAtt BaseDatos.Endpoint.Port
+      Tags:
+        - {Key: Name, Value: !Sub "gtn-${NombreEquipo}-app"}
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  Balanceador:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "gtn-${NombreEquipo}-alb"
+      Type: application
+      Scheme: internet-facing
+      Subnets: [!Ref SubnetPublicaA, !Ref SubnetPublicaB]
+      SecurityGroups: [!Ref SgAlb]
+      Tags:
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  GrupoDestino:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "gtn-${NombreEquipo}-tg"
+      VpcId: !Ref VPC
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      Targets:
+        - {Id: !Ref ServidorApp, Port: 80}
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: {HttpCode: "200"}
+      TargetGroupAttributes:
+        - {Key: deregistration_delay.timeout_seconds, Value: "30"}
+      Tags:
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
+  ListenerHttp:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Balanceador
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - {Type: forward, TargetGroupArn: !Ref GrupoDestino}
+
 Outputs:
   VPCId:
     Description: VPC del proyecto
@@ -360,3 +537,12 @@ Outputs:
   SnsTopicArn:
     Description: ARN del tema SNS (va en SNS_TOPIC_ARN de la app)
     Value: !Ref TemaAlertas
+  UrlApp:
+    Description: URL publica de la app (a traves del ALB)
+    Value: !Sub "http://${Balanceador.DNSName}"
+  Ec2InstanceId:
+    Description: ID de la EC2 de la app
+    Value: !Ref ServidorApp
+  Ec2IpPublica:
+    Description: IP publica de la EC2 (solo para SSH desde MiIP)
+    Value: !GetAtt ServidorApp.PublicIp
