@@ -59,7 +59,7 @@ def create_app():
         return jsonify(
             status="ok",
             service="gtn-reservas",
-            version="1.0",
+            version="1.1",
         )
 
     @app.get("/ready")
