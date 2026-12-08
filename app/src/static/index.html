@@ -3,196 +3,287 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Reservas de laboratorios · Prototipo de interfaz</title>
+    <title>Reservas de laboratorios · Interfaz</title>
     <meta
       name="description"
-      content="Prototipo de la interfaz del sistema de reservas de laboratorios (entregable 6). Usa datos falsos con las formas de respuesta de la API."
+      content="Interfaz del sistema de reservas de laboratorios conectada a la API real."
     />
     <link rel="stylesheet" href="css/styles.css" />
   </head>
-  <body>
-    <a class="skip-link" href="#main">Saltar al contenido</a>
+  <body data-api-base="/api">
+    <a class="skip-link" href="#login-view">Saltar al contenido</a>
 
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">LAB</span>
         <div class="brand-text">
           <p class="brand-title">Reservas de laboratorios</p>
-          <p class="brand-subtitle">Prototipo de interfaz · datos falsos</p>
+          <p class="brand-subtitle">Interfaz conectada a la API</p>
         </div>
       </div>
 
-      <div class="topbar-actions">
-        <label class="role-label" for="role-select">Rol de prueba</label>
-        <select id="role-select" class="role-select">
-          <option value="docente">Docente</option>
-          <option value="admin">Administrador</option>
-          <option value="estudiante">Estudiante</option>
-        </select>
+      <div class="topbar-actions" id="session-actions" hidden>
         <span class="user-chip" id="user-chip">
-          <span class="avatar" id="user-avatar" aria-hidden="true">SG</span>
-          <span class="user-name" id="user-name">Samuel Gómez Giraldo</span>
+          <span class="avatar" id="user-avatar" aria-hidden="true">?</span>
+          <span class="user-name" id="user-name"></span>
+          <span class="user-role" id="user-role"></span>
         </span>
+        <button type="button" class="btn small ghost" id="logout-btn">
+          Cerrar sesión
+        </button>
       </div>
     </header>
 
-    <p class="prototype-note" role="note">
-      <strong>Entregable #6.</strong> Los datos son falsos y viven en
-      <code>js/mock-data.js</code>. La grilla y el formulario respetan las formas
-      de <code>docs/api.md</code> para conectar la API real en el entregable #15.
-    </p>
-
-    <main class="layout" id="main">
-      <section class="panel schedule" aria-labelledby="schedule-title">
-        <header class="panel-head">
+    <main class="login-view" id="login-view" aria-labelledby="login-title">
+      <div class="login-card">
+        <div class="login-heading">
+          <span class="brand-mark" aria-hidden="true">LAB</span>
           <div>
-            <h1 id="schedule-title">Disponibilidad semanal</h1>
-            <p class="muted" id="week-label">Semana actual</p>
-          </div>
-          <div class="week-nav" aria-label="Navegación entre semanas">
-            <button type="button" class="icon-btn" id="prev-week" aria-label="Semana anterior">‹</button>
-            <button type="button" class="btn small" id="this-week">Hoy</button>
-            <button type="button" class="icon-btn" id="next-week" aria-label="Semana siguiente">›</button>
-          </div>
-        </header>
-
-        <div class="filters" aria-label="Filtros de salas">
-          <label class="filter-field" for="filter-building">
-            <span>Edificio</span>
-            <select id="filter-building">
-              <option value="">Todos</option>
-            </select>
-          </label>
-          <label class="filter-field" for="filter-capacity">
-            <span>Capacidad mínima</span>
-            <input type="number" id="filter-capacity" min="0" step="1" placeholder="0" />
-          </label>
-          <div class="legend" aria-label="Leyenda">
-            <span class="legend-item"><span class="dot free"></span> Libre</span>
-            <span class="legend-item"><span class="dot occupied"></span> Ocupada</span>
+            <h1 id="login-title">Reservas de laboratorios</h1>
+            <p class="muted">Inicia sesión para consultar y reservar.</p>
           </div>
         </div>
 
-        <div class="room-tabs" id="room-tabs" aria-label="Salas disponibles"></div>
+        <form id="login-form" class="login-form" novalidate>
+          <div class="field">
+            <label for="login-email">Correo</label>
+            <input
+              type="email"
+              id="login-email"
+              autocomplete="username"
+              placeholder="docente@example.com"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <input
+              type="password"
+              id="login-password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button type="submit" class="btn primary" id="login-submit">
+            Entrar
+          </button>
+        </form>
 
-        <div class="room-summary">
-          <span class="room-chip" id="room-chip">LAB-101 · Laboratorio de Redes</span>
-          <span class="muted" id="room-hint"></span>
-          <span class="free-count" id="free-count"></span>
-        </div>
+        <div
+          class="feedback"
+          id="login-feedback"
+          role="alert"
+          aria-live="polite"
+        ></div>
 
-        <div class="grid-wrap">
-          <table class="week-grid" id="week-grid">
-            <caption class="sr-only">
-              Disponibilidad semanal de la sala seleccionada
-            </caption>
-          </table>
-        </div>
-
-        <p class="hint">
-          Haz clic en una franja libre para llevarla al formulario. Las franjas
-          ocupadas muestran la respuesta <code>409</code> que daría la API.
+        <p class="login-hint">
+          En AWS, las credenciales de demostración están en
+          <code>~/credenciales-demo.txt</code> de la EC2.
         </p>
-      </section>
-
-      <aside class="side">
-        <section class="panel form-panel" aria-labelledby="form-title">
-          <header class="panel-head compact">
-            <div>
-              <h2 id="form-title">Nueva reserva</h2>
-              <p class="muted" id="form-subtitle">Completa los datos de la franja.</p>
-            </div>
-          </header>
-
-          <p class="role-notice" id="role-notice" hidden>
-            Los estudiantes solo consultan la disponibilidad. Cambia el rol a
-            <strong>docente</strong> o <strong>administrador</strong> para reservar.
-          </p>
-
-          <form id="reservation-form" novalidate>
-            <div class="field">
-              <label for="room-select">Sala</label>
-              <select id="room-select"></select>
-              <p class="field-hint" id="room-help"></p>
-            </div>
-
-            <div class="field">
-              <label for="date-input">Fecha</label>
-              <input type="date" id="date-input" />
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label for="start-select">Inicio</label>
-                <select id="start-select"></select>
-              </div>
-              <div class="field">
-                <label for="end-select">Fin</label>
-                <select id="end-select"></select>
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="attendees-input">Asistentes</label>
-              <input type="number" id="attendees-input" min="1" step="1" value="12" />
-              <p class="field-hint" id="attendees-help"></p>
-            </div>
-
-            <div class="field">
-              <label for="purpose-input">
-                Motivo <span class="optional">(opcional)</span>
-              </label>
-              <input
-                type="text"
-                id="purpose-input"
-                maxlength="120"
-                placeholder="Práctica de redes"
-              />
-            </div>
-
-            <div class="form-actions">
-              <button type="submit" class="btn primary" id="submit-btn">
-                Reservar
-              </button>
-              <button type="button" class="btn ghost" id="exit-move" hidden>
-                Salir de edición
-              </button>
-            </div>
-          </form>
-
-          <div
-            class="feedback"
-            id="form-feedback"
-            role="status"
-            aria-live="polite"
-          ></div>
-        </section>
-
-        <section class="panel list-panel" aria-labelledby="list-title">
-          <header class="panel-head compact">
-            <div>
-              <h2 id="list-title">
-                <span id="list-title-text">Mis reservas</span>
-                <span class="count-badge" id="res-count">0</span>
-              </h2>
-              <p class="muted" id="list-subtitle">
-                Reservas del usuario de prueba.
-              </p>
-            </div>
-          </header>
-          <div class="reservation-list" id="reservation-list"></div>
-        </section>
-      </aside>
+      </div>
     </main>
 
+    <div id="app-view" hidden>
+      <p class="prototype-note" role="note">
+        <strong>Interfaz conectada a la API real.</strong> Las salas, la
+        disponibilidad y las reservas se cargan desde <code>/api</code>. La
+        sesión y el token CSRF se gestionan con cookies del servidor.
+      </p>
+
+      <main class="layout" id="main">
+        <section class="panel schedule" aria-labelledby="schedule-title">
+          <header class="panel-head">
+            <div>
+              <h1 id="schedule-title">Disponibilidad semanal</h1>
+              <p class="muted" id="week-label">Semana actual</p>
+            </div>
+            <div class="week-nav" aria-label="Navegación entre semanas">
+              <button
+                type="button"
+                class="btn small"
+                id="refresh-btn"
+                title="Volver a cargar la disponibilidad y las reservas"
+              >
+                Actualizar
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                id="prev-week"
+                aria-label="Semana anterior"
+              >
+                ‹
+              </button>
+              <button type="button" class="btn small" id="this-week">Hoy</button>
+              <button
+                type="button"
+                class="icon-btn"
+                id="next-week"
+                aria-label="Semana siguiente"
+              >
+                ›
+              </button>
+            </div>
+          </header>
+
+          <div class="filters" aria-label="Filtros de salas">
+            <label class="filter-field" for="filter-building">
+              <span>Edificio</span>
+              <select id="filter-building">
+                <option value="">Todos</option>
+              </select>
+            </label>
+            <label class="filter-field" for="filter-capacity">
+              <span>Capacidad mínima</span>
+              <input
+                type="number"
+                id="filter-capacity"
+                min="0"
+                step="1"
+                placeholder="0"
+              />
+            </label>
+            <div class="legend" aria-label="Leyenda">
+              <span class="legend-item"><span class="dot free"></span> Libre</span>
+              <span class="legend-item"
+                ><span class="dot occupied"></span> Ocupada</span
+              >
+            </div>
+          </div>
+
+          <div
+            class="room-tabs"
+            id="room-tabs"
+            aria-label="Salas disponibles"
+          ></div>
+
+          <div class="room-summary">
+            <span class="room-chip" id="room-chip">Cargando salas…</span>
+            <span class="muted" id="room-hint"></span>
+            <span class="free-count" id="free-count"></span>
+          </div>
+
+          <div class="grid-wrap">
+            <table class="week-grid" id="week-grid">
+              <caption class="sr-only">
+                Disponibilidad semanal de la sala seleccionada
+              </caption>
+            </table>
+          </div>
+
+          <p class="hint">
+            Haz clic en una franja libre para llevarla al formulario. Las franjas
+            ocupadas muestran la respuesta <code>409</code> de la API.
+          </p>
+        </section>
+
+        <aside class="side">
+          <section class="panel form-panel" aria-labelledby="form-title">
+            <header class="panel-head compact">
+              <div>
+                <h2 id="form-title">Nueva reserva</h2>
+                <p class="muted" id="form-subtitle">
+                  Completa los datos de la franja.
+                </p>
+              </div>
+            </header>
+
+            <p class="role-notice" id="role-notice" hidden>
+              Tu rol de <strong>estudiante</strong> solo permite consultar la
+              disponibilidad.
+            </p>
+
+            <form id="reservation-form" novalidate>
+              <div class="field">
+                <label for="room-select">Sala</label>
+                <select id="room-select"></select>
+                <p class="field-hint" id="room-help"></p>
+              </div>
+
+              <div class="field">
+                <label for="date-input">Fecha</label>
+                <input type="date" id="date-input" />
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="start-select">Inicio</label>
+                  <select id="start-select"></select>
+                </div>
+                <div class="field">
+                  <label for="end-select">Fin</label>
+                  <select id="end-select"></select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="attendees-input">Asistentes</label>
+                <input
+                  type="number"
+                  id="attendees-input"
+                  min="1"
+                  step="1"
+                  value="12"
+                />
+                <p class="field-hint" id="attendees-help"></p>
+              </div>
+
+              <div class="field">
+                <label for="purpose-input">
+                  Motivo <span class="optional">(opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  id="purpose-input"
+                  maxlength="200"
+                  placeholder="Práctica de redes"
+                />
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn primary" id="submit-btn">
+                  Reservar
+                </button>
+                <button type="button" class="btn ghost" id="exit-move" hidden>
+                  Salir de edición
+                </button>
+              </div>
+            </form>
+
+            <div
+              class="feedback"
+              id="form-feedback"
+              role="status"
+              aria-live="polite"
+            ></div>
+          </section>
+
+          <section class="panel list-panel" aria-labelledby="list-title">
+            <header class="panel-head compact">
+              <div>
+                <h2 id="list-title">
+                  <span id="list-title-text">Mis reservas</span>
+                  <span class="count-badge" id="res-count">0</span>
+                </h2>
+                <p class="muted" id="list-subtitle">
+                  Reservas del usuario autenticado.
+                </p>
+              </div>
+            </header>
+            <div class="reservation-list" id="reservation-list"></div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="page-footer">
+        <span>Proyecto 09 · Reservas de laboratorios</span>
+        <span>Interfaz conectada a la API · sesión y CSRF del servidor</span>
+      </footer>
+    </div>
+
+    <div class="loading-bar" id="loading-bar" hidden aria-hidden="true"></div>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-    <footer class="page-footer">
-      <span>Proyecto 09 · Reservas de laboratorios</span>
-      <span>Prototipo estático · sin llamadas reales a la API</span>
-    </footer>
-
-    <script src="js/mock-data.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
