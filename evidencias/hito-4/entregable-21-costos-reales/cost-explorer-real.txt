@@ -1,0 +1,78 @@
+Entregable 21 — Costo real con Cost Explorer
+Fecha de consulta: 2026-12-10
+Cuenta: 343467885057
+Región: us-east-1
+Periodo: 2026-12-01 a 2026-12-11
+
+== Método ==
+GetCostAndUsage, Granularidad=DAILY, Métrica=UnblendedCost.
+Costo bruto: Filter RECORD_TYPE=Usage.
+Créditos: Filter RECORD_TYPE=Credit.
+Sin el filtro, Cost Explorer netea Usage y Credit y el desglose por servicio queda en ~0.
+
+== Limitación de etiquetas ==
+ListCostAllocationTags -> AccessDeniedException:
+"Linked account doesn't have access to cost allocation tags."
+El filtro por Tags: Equipo = paladines-egipcios devuelve 0.00 en todos los días.
+La cuenta del Learner Lab no permite aislar el stack por etiquetas; el análisis es a nivel de cuenta.
+
+== Costo bruto por día (RECORD_TYPE=Usage) ==
+Fecha       Total USD   Detalle
+2026-12-01  0.295484    EC2 - Other 0.175484; Amazon VPC 0.120000
+2026-12-02  0.295484    EC2 - Other 0.175484; Amazon VPC 0.120000
+2026-12-03  0.295484    EC2 - Other 0.175484; Amazon VPC 0.120000
+2026-12-04  0.295484    EC2 - Other 0.175484; Amazon VPC 0.120000
+2026-12-05  1.509126    EC2 - Compute 0.613459; RDS 0.359696; EC2 - Other 0.280892; VPC 0.254683; CloudWatch 0.000360; CloudWatch Events 0.000014; S3 0.000022
+2026-12-06  1.461135    EC2 - Compute 0.638463; VPC 0.523138; EC2 - Other 0.213585; RDS 0.085332; CloudWatch 0.000600; CloudWatch Events 0.000018
+2026-12-07  0.941722    VPC 0.539451; EC2 - Other 0.210180; EC2 - Compute 0.187679; CloudWatch 0.004407; CloudWatch Events 0.000005
+2026-12-08  0.807742    VPC 0.480000; CloudWatch 0.193548; EC2 - Other 0.134194
+2026-12-09  1.034603    VPC 0.460444; EC2 - Compute 0.254501; CloudWatch 0.165629; EC2 - Other 0.154024; CloudWatch Events 0.000005
+2026-12-10  0.000000    Sin datos procesados; el stack actual se creó a las 08:20 UTC
+
+Nota: el detalle omite cargos menores (< 0.0001 USD) de CloudWatch Events y S3; el total es el valor exacto de la API.
+
+== Total por servicio, 1–9 dic ==
+Amazon Virtual Private Cloud                       2.737717
+EC2 - Other                                        1.694809
+Amazon Elastic Compute Cloud - Compute             1.694101
+Amazon Relational Database Service                 0.445028
+AmazonCloudWatch                                   0.364545
+CloudWatch Events                                  0.000042
+Amazon Simple Storage Service                      0.000022
+TOTAL                                              6.936263
+
+== Créditos (RECORD_TYPE=Credit) ==
+2026-12-01  -0.295483872
+2026-12-02  -0.295483872
+2026-12-03  -0.295483872
+2026-12-04  -0.295483872
+2026-12-05  -1.5091255338
+2026-12-06  -1.461135166
+2026-12-07  -0.9417220557
+2026-12-08  -0.8077417918
+2026-12-09  -1.0346032994
+Neto pagado: 0.00 USD
+
+== Tipos de uso del 9 dic (RECORD_TYPE=Usage) ==
+BoxUsage:t2.micro                    0.0464225504
+BoxUsage:t3.micro                    0.1248491192
+BoxUsage:t3.small                    0.0832288912
+CPUCredits:t3                        0.0757361500
+CW:GMD-Metrics                       0.0000800000
+USE2-CW:GMD-Metrics                  0.0000800000
+USW2-CW:GMD-Metrics                  0.0000800000
+DashboardsUsageHour-Basic            0.1612902000
+DataTransfer-Regional-Bytes          0.0000082280
+EBS:VolumeUsage.gp3                  0.0782795664
+USE1-DataProcessing-Bytes            0.0040990841
+USE1-EUW3-AWS-Out-Bytes              0.0000000632
+USE1-Event-64K-Chunks                0.0000050000
+USE1-PublicIPv4:IdleAddress          0.3599666650
+USE1-PublicIPv4:InUseAddress         0.1004777800
+
+== Conclusión ==
+- Costo bruto observado 1–9 dic: USD 6.936263.
+- Costo neto pagado: USD 0.00; los créditos del Learner Lab cubren el 100%.
+- El 10 dic no está procesado; el stack actual se creó ese día a las 08:20 UTC.
+- El costo real no se puede atribuir por etiquetas; se usa el total de la cuenta.
+- Hallazgos: IPv4 idle 0.3600 USD y dashboard de CloudWatch 0.1613 USD el 9 dic.

@@ -40,31 +40,100 @@ Configuración: EC2 `t3.micro` sin Jenkins, EBS gp3 de 20 GB, RDS PostgreSQL `db
 
 La diferencia de **USD 0.51/mes** corresponde al ajuste de CloudWatch Logs en la calculadora; los demás servicios se mantienen.
 
-## 2. Costo real (pendiente de Cost Explorer)
+## 2. Costo real observado (Cost Explorer, Learner Lab)
 
-El costo real **no se ha podido obtener** en esta sesión: el stack está destruido y el entorno local no tiene credenciales ni AWS CLI. No se inventan valores.
+Consulta: **2026-12-10**, cuenta `343467885057`, región `us-east-1`.
 
-Para completarlo:
+### Limitación de etiquetas
 
-1. Redesplegar el stack y anotar la fecha/hora UTC de inicio y destrucción.
-2. Esperar ~24 h a que Cost Explorer procese los datos.
-3. Activar los tags de asignación de costos: `Curso`, `Equipo`, `Proyecto` y `Ambiente`.
-4. En Cost Explorer, filtrar por `Equipo = paladines-egipcios` y `Ambiente = lab`.
-5. Agrupar por servicio y exportar el CSV.
-6. Reemplazar “Pendiente” en la tabla y guardar la captura/CSV en `evidencias/hito-4/entregable-21-costos-reales/`.
+`ListCostAllocationTags` responde `AccessDenied` y el filtro por
+`Equipo = paladines-egipcios` devuelve **0.00** en todos los días. La cuenta
+vinculada del Learner Lab no permite usar etiquetas de asignación de costos,
+así que el análisis se hace a nivel de cuenta. En este laboratorio la cuenta
+se usa para el proyecto, por lo que el total es una aproximación razonable
+del costo del stack.
 
-| Concepto | Estimado (USD/mes) | Real (USD/mes) | Diferencia y causa |
-|---|---:|---:|---|
-| Application Load Balancer | 22.27 | Pendiente | — |
-| EC2 | 7.59 | Pendiente | — |
-| EBS | 1.60 | Pendiente | — |
-| RDS PostgreSQL | 15.44 | Pendiente | — |
-| Public IPv4 | 10.95 | Pendiente | — |
-| SNS | 0.00 | Pendiente | — |
-| CloudWatch Logs | 1.01 | Pendiente | — |
-| **Total** | **58.86** | **Pendiente** | — |
+### Método
 
-> En Learner Lab los créditos pueden hacer que el costo neto aparezca en USD 0.00. Documentar “Unblended cost” y “Credits” por separado.
+`GetCostAndUsage` con `Granularidad=DAILY` y `Métrica=UnblendedCost`.
+Para ver el costo bruto se filtra `RECORD_TYPE=Usage`; para los créditos,
+`RECORD_TYPE=Credit`. Sin ese filtro, Cost Explorer netea uso y crédito y el
+desglose por servicio queda en ~0.
+
+### Costo bruto por día
+
+| Fecha | Total USD | Detalle por servicio |
+|---|---:|---|
+| 2026-12-01 | 0.295484 | EC2 - Other 0.175484; Amazon VPC 0.120000 |
+| 2026-12-02 | 0.295484 | EC2 - Other 0.175484; Amazon VPC 0.120000 |
+| 2026-12-03 | 0.295484 | EC2 - Other 0.175484; Amazon VPC 0.120000 |
+| 2026-12-04 | 0.295484 | EC2 - Other 0.175484; Amazon VPC 0.120000 |
+| 2026-12-05 | 1.509126 | EC2 - Compute 0.613459; RDS 0.359696; EC2 - Other 0.280892; VPC 0.254683; CloudWatch 0.000360 |
+| 2026-12-06 | 1.461135 | EC2 - Compute 0.638463; VPC 0.523138; EC2 - Other 0.213585; RDS 0.085332; CloudWatch 0.000600 |
+| 2026-12-07 | 0.941722 | VPC 0.539451; EC2 - Other 0.210180; EC2 - Compute 0.187679; CloudWatch 0.004407 |
+| 2026-12-08 | 0.807742 | VPC 0.480000; CloudWatch 0.193548; EC2 - Other 0.134194 |
+| 2026-12-09 | 1.034603 | VPC 0.460444; EC2 - Compute 0.254501; CloudWatch 0.165629; EC2 - Other 0.154024 |
+| 2026-12-10 | Sin procesar | El stack actual se creó a las 08:20 UTC; Cost Explorer aún no procesa el día |
+
+> El detalle omite cargos menores (< 0.0001 USD) de CloudWatch Events y S3;
+> el total de cada fila es el valor exacto de la API.
+
+Los días 1–4 solo tienen consumo base de la cuenta (EC2 - Other + VPC,
+0.2955 USD/día); el consumo de la app aparece del 5 al 9 de diciembre.
+
+### Total por servicio (1–9 dic)
+
+| Servicio | USD |
+|---|---:|
+| Amazon Virtual Private Cloud | 2.737717 |
+| EC2 - Other (EBS y otros) | 1.694809 |
+| Amazon Elastic Compute Cloud - Compute | 1.694101 |
+| Amazon Relational Database Service | 0.445028 |
+| AmazonCloudWatch | 0.364545 |
+| CloudWatch Events | 0.000042 |
+| Amazon Simple Storage Service | 0.000022 |
+| **Total bruto** | **6.936263** |
+
+### Créditos
+
+| Concepto | USD |
+|---|---:|
+| Uso bruto 1–9 dic | 6.936263 |
+| Créditos del Learner Lab | -6.936263 |
+| **Neto pagado** | **0.00** |
+
+### Comparación con el estimado
+
+| Concepto | Estimado USD/mes | Real observado | Diferencia y causa |
+|---|---:|---|---|
+| Application Load Balancer | 22.27 | Sin datos | El ALB se verificó el 10 dic; Cost Explorer no ha procesado ese día |
+| EC2 | 7.59 | 0.2545 el 9 dic (×30 = 7.64) | Coincide con el estimado en un día completo |
+| EBS | 1.60 | 0.0783 el 9 dic (×30 = 2.35) | Superior: el uso equivale a ~29 GB, no a 20 GB |
+| RDS PostgreSQL | 15.44 | 0.4450 en 2 días | Parcial: la instancia no facturó todos los días |
+| Public IPv4 / VPC | 10.95 | 0.4515/día en días activos (×30 = 13.55) | Superior por direcciones IPv4 idle |
+| SNS | 0.00 | Sin datos | No procesado |
+| CloudWatch Logs | 1.01 | 0.1656 el 9 dic (×30 = 4.97) | Superior por dashboards de CloudWatch |
+| **Total** | **58.86** | **6.9363 bruto; 0.00 neto** | Los créditos cubren el 100% del uso |
+
+> El total real de 6.9363 USD corresponde a 9 días y no es comparable
+> directamente con el estimado mensual. El día 9, con la app activa, el costo
+> bruto fue 1.0346 USD; si se suma el ALB estimado (0.7423 USD/día), el total
+> sería 1.7769 USD/día, un 9.4% por debajo del estimado diario de 1.962 USD.
+> La diferencia se explica porque RDS no estaba facturando ese día.
+
+> El ALB y SNS del stack actual se crearon el 10 dic; Cost Explorer los
+> procesará a partir del 11 dic. Para el dato exacto, repetir la consulta y
+> actualizar la tabla.
+
+### Hallazgos de optimización
+
+- **IPv4 idle:** 0.3600 USD el 9 dic (35% del día). Liberar Elastic IPs no asociadas.
+- **Dashboard de CloudWatch:** 0.1613 USD el 9 dic (16% del día). Eliminar dashboards que no se usen.
+- **Tipos de instancia mezclados:** el 9 dic aparecen `t2.micro`, `t3.micro` y `t3.small`; consolidar en un solo tipo.
+- **Créditos del Learner Lab:** el neto es 0, pero el uso bruto es real; el control debe hacerse sobre el uso, no sobre el neto.
+
+La evidencia completa de la consulta está en
+`evidencias/hito-4/entregable-21-costos-reales/cost-explorer-real.txt`.
 
 ## 3. Comparación con el presupuesto
 
