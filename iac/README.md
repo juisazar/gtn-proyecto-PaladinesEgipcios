@@ -5,7 +5,7 @@ Todo el entorno vive en **un solo template**, `iac/main.yaml`, organizado por ca
 | Capa | Estado | Recursos |
 |---|---|---|
 | 1. Red | ✅ Entregable 10 | VPC, 2 subredes públicas + 2 privadas (2 AZ), Internet Gateway, rutas, SG del ALB, de la app y de la BD |
-| 2. Datos | ✅ Entregable 12 | RDS PostgreSQL (versión por defecto de RDS, db.t3.micro, cifrado, subred privada, sin acceso público), tema SNS con suscripción por correo |
+| 2. Datos | ✅ Entregable 12 | RDS PostgreSQL 16.16 (parámetro `DBEngineVersion`), db.t3.micro, cifrado, subred privada, sin acceso público; tema SNS con suscripción por correo |
 | 3. Cómputo | ✅ Entregable 14 | EC2 Amazon Linux 2023 con UserData (Docker, esquema en RDS, app y usuarios demo), ALB en 2 AZ, Target Group con health check en `/health`, Listener HTTP 80 |
 
 Se usa un solo archivo (y no stacks anidados) porque el comando del curso despliega `iac/main.yaml` directamente; los stacks anidados exigirían subir los templates a S3 con `aws cloudformation package`.
@@ -23,7 +23,13 @@ aws cloudformation deploy \
   --template-file iac/main.yaml \
   --stack-name gtn-paladines-egipcios \
   --capabilities CAPABILITY_NAMED_IAM \
-  --parameter-overrides MiIP=<tu-ip>/32 DBPassword=<clave-12+> AdminEmail=<correo-admin>
+  --parameter-overrides \
+    MiIP=<tu-ip>/32 \
+    DBPassword=<clave-12+> \
+    AdminEmail=<correo-admin> \
+    DBEngineVersion=16.16 \
+    RamaGit=main \
+    InstalarJenkins=no
 ```
 - La creación tarda unos **10 a 12 minutos** (RDS es lo más lento). Cuando la pila llega a CREATE_COMPLETE, la EC2 todavía necesita **3 a 5 minutos** más para construir la imagen y arrancar la app.
 - La URL de la app sale en el Output `UrlApp`.
@@ -36,7 +42,7 @@ aws cloudformation deploy \
 | `MiIP` | `181.50.10.20/32` | Única IP que puede entrar por SSH (22) y a Jenkins (8080) |
 | `DBPassword` | 12 a 41 letras y números | Usuario maestro `gtn` de RDS |
 | `DBInstanceClass` | `db.t3.micro` (por defecto) | Tamaño de RDS |
-| `DBEngineVersion` | vacío (por defecto) | Vacío = RDS usa su versión por defecto de PostgreSQL. Para fijar una, consultar las disponibles con `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"` |
+| `DBEngineVersion` | `16.16` | El stack verificado usa PostgreSQL 16.16. Vacío = RDS usa su versión por defecto. Para fijar otra, consultar las disponibles con `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"` |
 | `AdminEmail` | `admin@unal.edu.co` | Recibe las alertas de reservas de última hora (HU-05) |
 | `InstalarJenkins` | `no` | `si` instala Jenkins en la EC2 (puerto 8080, solo desde `MiIP`) para el despliegue automático |
 | `InstanceType` | `t3.micro` | Tamaño de la EC2. Con Jenkins usar `t3.small` (Jenkins + app no caben bien en 1 GB) |
@@ -80,7 +86,7 @@ aws cloudformation wait stack-delete-complete --stack-name gtn-paladines-egipcio
 | Capa | Costo aproximado (us-east-1, precio de lista) |
 |---|---|
 | Red | 0 USD: VPC, subredes, rutas, IGW y SG son gratuitos. Sin NAT Gateway (≈ 32 USD/mes) |
-| Datos | RDS db.t3.micro ≈ 0.018 USD/h + 20 GB gp3 ≈ 2.30 USD/mes · SNS: los primeros 1.000 correos/mes son gratis |
+| Datos | RDS db.t3.micro ≈ 0.018 USD/h (≈ 13.14 USD/mes) + 20 GB gp3 ≈ 2.30 USD/mes · SNS: los primeros 1.000 correos/mes son gratis |
 | Cómputo | EC2 t3.micro ≈ 0.0104 USD/h (t3.small ≈ 0.0208 USD/h con Jenkins) + 20 GB gp3 · ALB ≈ 0.0225 USD/h + LCU · IP pública ≈ 0.005 USD/h |
 
-RDS cobra por hora mientras exista, así que **se destruye el stack al terminar cada sesión**. El detalle del costo total está en `docs/costos.md`.
+RDS cobra por hora mientras exista, así que **se destruye el stack al terminar cada sesión**. El total estimado 24/7 es **USD 58.86/mes**; el escenario por sesiones es **USD 11.39/mes**. El detalle está en `docs/costos.md`.
