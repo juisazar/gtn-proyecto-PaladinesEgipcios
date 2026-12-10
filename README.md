@@ -5,7 +5,7 @@ Ficha del caso y carta de presentación del equipo para la sustentación.
 | Campo | Valor |
 |---|---|
 | Proyecto | 09 · Reservas de laboratorios |
-| Integrantes | Miguel Angel Galvis Torres - 1054 · Juan Diego Isaza Ramirez - 1054856771 · Samuel Gomez Giraldo - 1054859384 |
+| Integrantes | Miguel Angel Galvis Torres - 1054858621 · Juan Diego Isaza Ramirez - 1054856771 · Samuel Gomez Giraldo - 1054859384 |
 | URL demo | Output `UrlApp` del stack (cambia al recrear; ver `iac/README.md`) |
 | Costo | USD 11.39/mes en el escenario por sesiones · USD 0.00 neto con créditos del Learner Lab |
 | Despliegue | Un solo `aws cloudformation deploy` con `iac/main.yaml` (ver `iac/README.md`) |
