@@ -22,7 +22,7 @@ Metadata:
       DBPassword: {default: "Contrasena de la base de datos (solo letras y numeros, 12+)"}
       AdminEmail: {default: "Correo del administrador (recibe las alertas SNS)"}
       DBInstanceClass: {default: "Tamano de RDS"}
-      DBEngineVersion: {default: "Version de PostgreSQL (DEJAR VACIO)"}
+      DBEngineVersion: {default: "Version de PostgreSQL 16.x (no cambiar: debe coincidir con el grupo de parametros postgres16)"}
       InstalarJenkins: {default: "Instalar Jenkins en la EC2 (si = usar t3.small)"}
       InstanceType: {default: "Tamano de la EC2 (t3.small si se instala Jenkins)"}
       KeyName: {default: "Llave SSH (vockey en el Learner Lab)"}
@@ -65,9 +65,11 @@ Parameters:
     Description: Tamano de la instancia RDS
   DBEngineVersion:
     Type: String
-    Default: ""
-    AllowedPattern: "^$|^[0-9]+(\\.[0-9]+)*$"
-    ConstraintDescription: Dejar vacio, o escribir solo una version numerica como 16.8
+    Default: "16.16"
+    # Debe ser 16.x: el grupo de parametros ParametrosRds (rds.force_ssl) es de la familia postgres16.
+    # Si se deja vacio, RDS elige su version por defecto (18.x) y la creacion falla por familia incompatible.
+    AllowedPattern: "^16\\.[0-9]+$"
+    ConstraintDescription: Debe ser una version 16.x de PostgreSQL, p. ej. 16.16
     Description: >
       Version exacta de PostgreSQL (p. ej. 16.8). Vacio = la version por defecto que ofrece RDS.
       Ver las disponibles con: aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"
