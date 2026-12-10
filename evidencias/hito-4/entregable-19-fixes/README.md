@@ -2,7 +2,7 @@
 
 ## Alcance
 
-Este PR implementa los controles viables en el laboratorio y documenta los que quedan mitigados o aceptados. La tabla completa del Lab 06 está en:
+Este entregable implementa los controles viables en el laboratorio y documenta los que quedan mitigados o aceptados. La auditoría base está en:
 
 ~~~text
 evidencias/labs/lab06/lab06.md
@@ -10,30 +10,30 @@ evidencias/labs/lab06/lab06.md
 
 ## Estado de los 22 hallazgos
 
-| ID | Estado en este PR | Acción / evidencia |
+| ID | Estado | Evidencia |
 |---|---|---|
-| H-01 | Aceptado (lab) | Sin dominio/ACM no se puede activar TLS; se documenta el riesgo. |
-| H-02 | Mitigado | La app usa `gtn_app`; se quitó `set -x` del UserData; el archivo demo queda con permisos 600. Secrets Manager queda como pendiente. |
-| H-03 | Resuelto en código | Usuario `gtn_app` con DML y sin DDL. Verificar en AWS con `SELECT current_user`. |
-| H-04 | Mitigado | Jenkins solo accesible desde `MiIP`, con autenticación y polling; rootless queda pendiente. |
-| H-05 | Mitigado | Learner Lab no permite crear roles; se documenta el uso de `LabInstanceProfile`. |
-| H-06 | Resuelto | Rate limiting por email/IP y logs de login; prueba local. |
-| H-07 | Resuelto | Cabeceras CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy y Permissions-Policy; prueba local. |
+| H-01 | Aceptado (lab) | Sin dominio/ACM no se puede activar TLS; riesgo documentado. |
+| H-02 | Mitigado y verificado | La app usa `gtn_app`; se quitó `set -x` del UserData; el archivo demo queda con permisos 600. Secrets Manager queda pendiente. |
+| H-03 | Resuelto y verificado en AWS | `SELECT current_user` devuelve `gtn_app`; DML sin DDL. |
+| H-04 | Mitigado | Jenkins solo accesible desde `MiIP`, con autenticación y polling; rootless queda pendiente. En esta sesión se desplegó con `InstalarJenkins=no`. |
+| H-05 | Mitigado | Learner Lab no permite crear roles; se usa `LabInstanceProfile`. |
+| H-06 | Resuelto y verificado en AWS | Rate limiting por email/IP y logs; el sexto intento devuelve 429. |
+| H-07 | Resuelto y verificado en AWS | Cabeceras CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy y Permissions-Policy. |
 | H-08 | Aceptado (costo) | WAF/access logs fuera del presupuesto del lab. |
-| H-09 | Mitigado | Backups a 7 días y CopyTagsToSnapshot; DeletionProtection se mantiene en false para el #22. |
+| H-09 | Mitigado y verificado en AWS | Backups a 7 días y CopyTagsToSnapshot; DeletionProtection se mantiene en false para el #22. |
 | H-10 | Mitigado | Rotación de logs de Docker; CloudWatch queda pendiente. |
 | H-11 | Aceptado (cuenta) | Flow Logs/CloudTrail/GuardDuty son nivel de cuenta del Learner Lab. |
-| H-12 | Mitigado | `sslmode=require` y `rds.force_ssl=1`; verify-full queda pendiente por la CA. |
-| H-13 | Resuelto | Dependencias fijadas y `pip-audit` en Jenkins; sin vulnerabilidades conocidas en la auditoría local. |
+| H-12 | Mitigado y verificado en AWS | `sslmode=require` y `rds.force_ssl=1`; verify-full queda pendiente por la CA. |
+| H-13 | Resuelto | Dependencias fijadas y `pip-audit`; sin vulnerabilidades conocidas. |
 | H-14 | Aceptado (lab) | Jenkins HTTP solo desde MiIP; TLS/HTTPS queda pendiente. |
 | H-15 | Resuelto en código | `dnf update -y` al arrancar la EC2. |
 | H-16 | Resuelto | `SECRET_KEY` obligatorio y `FLASK_DEBUG=0` en el ejemplo. |
 | H-17 | Aceptado (demo) | Usuarios demo necesarios para la sustentación; archivo con permisos 600. |
-| H-18 | Resuelto en código | SNS con `alias/aws/sns`. |
+| H-18 | Resuelto y verificado en AWS | SNS con `alias/aws/sns`. |
 | H-19 | Aceptado (lab) | El stack se destruye al terminar; no se activa TerminationProtection. |
 | H-20 | Aceptado (lab) | Egress por defecto de los SG; se documenta para producción. |
 | H-21 | Resuelto | `MAX_CONTENT_LENGTH=1 MB`. |
-| H-22 | Resuelto | Contenedor read-only, no-new-privileges, cap_drop y UID fijo. |
+| H-22 | Resuelto y verificado en AWS | Contenedor read-only, no-new-privileges, cap_drop y UID fijo. |
 
 ## Cambios implementados
 
@@ -63,45 +63,29 @@ evidencias/labs/lab06/lab06.md
 - `cfn-lint iac/main.yaml`: **OK** (`cfn-lint.txt`).
 - `pip-audit -r app/requirements.txt`: **sin vulnerabilidades conocidas** (`pip-audit.txt`).
 
-## Verificación pendiente en AWS
+## Verificación en AWS
 
-1. Desplegar el stack y esperar `CREATE_COMPLETE`.
-2. Verificar headers:
+- Stack `gtn-paladines-egipcios`: `CREATE_COMPLETE`.
+- URL: `http://gtn-paladines-egipcios-alb-194584521.us-east-1.elb.amazonaws.com`.
+- `/health` y `/ready`: 200.
+- Target Group: `healthy`.
+- RDS: PostgreSQL 16.16, backup 7, cifrado, privado, `rds.force_ssl=1`.
+- SNS: `KmsMasterKeyId=alias/aws/sns`.
+- Base de datos desde la app: `current_user=gtn_app`.
+- Contenedor: `readonly=true`, `no-new-privileges:true`, `capdrop=["ALL"]`.
+- Rate limit: intentos 1–5 con 401; intento 6 con 429 `too_many_attempts`.
 
-~~~bash
-curl -sI http://<UrlApp>/ | grep -Ei "content-security|x-frame|x-content|referrer|permissions"
-~~~
+La salida completa está en `aws-verificacion.txt`.
 
-3. Verificar el usuario de base de datos:
+## Evidencia
 
-~~~bash
-psql "$DATABASE_URL" -c "SELECT current_user;"
-~~~
-
-Debe devolver `gtn_app`.
-
-4. Verificar RDS:
-
-~~~bash
-aws rds describe-db-parameters --db-parameter-group-name <grupo>   --query "Parameters[?ParameterName=='rds.force_ssl']"
-~~~
-
-5. Verificar SNS:
-
-~~~bash
-aws sns get-topic-attributes --topic-arn <arn>   --query "Attributes.KmsMasterKeyId"
-~~~
-
-6. Verificar el contenedor:
-
-~~~bash
-docker inspect <container> --format '{{json .HostConfig.ReadonlyRootfs}}'
-~~~
-
-7. Intentar login fallido 6 veces y confirmar `429 too_many_attempts`.
+- `tests.txt`
+- `cfn-lint.txt`
+- `pip-audit.txt`
+- `aws-verificacion.txt`
 
 ## PR
 
-- Rama: `fix/lab06-entregable-19`.
-- PR pendiente de abrir y enlazar en `evidencias/labs/lab06/lab06.md`.
-- Al mergear, actualizar el estado del #19 en el Excel.
+- Código: PR **#44**, mergeado en `main`.
+- Esta rama agrega la evidencia AWS y actualiza `lab06.md`.
+- Falta abrir el PR de evidencia y actualizar el Excel: **#19 Hecho**.

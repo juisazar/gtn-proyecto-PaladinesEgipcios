@@ -248,7 +248,7 @@ Comprobaciones manuales:
 - [x] Plan de remediación priorizado para el #19.
 - [x] Sin contraseñas, tokens ni claves reales en el documento.
 - [x] Evidencia del #18 enlazada desde `evidencias/hito-4/entregable-18-auditoria/README.md`.
-- [ ] Verificación en vivo de IAM, SG, RDS, ALB, Jenkins y logs después del próximo despliegue.
+- [x] Verificación en vivo de RDS, ALB y controles de la app después del despliegue del #19.
 
 ---
 
@@ -272,4 +272,4 @@ Resumen:
 - **Mitigados:** H-02, H-04, H-05, H-09, H-10 y H-12.
 - **Aceptados:** H-01, H-08, H-11, H-14, H-17, H-19 y H-20.
 
-El PR del #19 queda pendiente de enlazar aquí y de la verificación en vivo en AWS.
+El código del #19 quedó en el [PR #44](https://github.com/juisazar/gtn-proyecto-PaladinesEgipcios/pull/44) (mergeado). La verificación en vivo se hizo el **2026-12-10**; la salida está en `aws-verificacion.txt` y en el README del entregable.

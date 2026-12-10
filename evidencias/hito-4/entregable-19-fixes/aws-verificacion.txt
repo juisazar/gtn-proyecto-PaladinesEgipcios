@@ -1,0 +1,50 @@
+Entregable 19 — verificación en AWS
+Fecha: 2026-12-10
+Región: us-east-1
+Stack: gtn-paladines-egipcios
+Estado: CREATE_COMPLETE
+
+UrlApp: http://gtn-paladines-egipcios-alb-194584521.us-east-1.elb.amazonaws.com
+Ec2InstanceId: i-055db62ba89005b2d
+
+== Salud ==
+GET /health  -> 200 {"service":"gtn-reservas","status":"ok","version":"1.1"}
+GET /ready   -> 200 {"database":"ok","status":"ready"}
+
+== Cabeceras de seguridad ==
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+
+== Target Group ==
+i-055db62ba89005b2d : healthy
+
+== RDS ==
+Motor: PostgreSQL 16.16
+Estado: available
+BackupRetentionPeriod: 7
+CopyTagsToSnapshot: true
+StorageEncrypted: true
+PubliclyAccessible: false
+DeletionProtection: false (aceptado para el laboratorio)
+Parameter group: gtn-paladines-egipcios-parametrosrds-i231x4mgyhbo
+rds.force_ssl: 1
+
+== SNS ==
+TopicArn: arn:aws:sns:us-east-1:343467885057:gtn-paladines-egipcios-alertas
+KmsMasterKeyId: alias/aws/sns
+
+== Base de datos desde la app ==
+SELECT current_user -> gtn_app
+
+== Contenedor ==
+readonly=true
+security=["no-new-privileges:true"]
+capdrop=["ALL"]
+
+== Rate limiting ==
+Intentos 1-5: 401 invalid_credentials
+Intento 6: 429 too_many_attempts
+Detalle: {"retry_after_seconds":900}
