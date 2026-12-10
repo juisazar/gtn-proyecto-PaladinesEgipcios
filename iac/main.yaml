@@ -314,6 +314,19 @@ Resources:
         - {Key: Proyecto, Value: !Ref Proyecto}
         - {Key: Ambiente, Value: !Ref Ambiente}
 
+  ParametrosRds:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Family: postgres16
+      Description: Forzar SSL y parametros de seguridad del proyecto
+      Parameters:
+        rds.force_ssl: "1"
+      Tags:
+        - {Key: Curso, Value: GTN-2026-2}
+        - {Key: Equipo, Value: !Ref NombreEquipo}
+        - {Key: Proyecto, Value: !Ref Proyecto}
+        - {Key: Ambiente, Value: !Ref Ambiente}
+
   BaseDatos:
     Type: AWS::RDS::DBInstance
     # Ambiente de laboratorio: al borrar el stack se borra la BD sin snapshot (evita costos)
@@ -337,10 +350,12 @@ Resources:
       MasterUsername: gtn
       MasterUserPassword: !Ref DBPassword
       DBSubnetGroupName: !Ref DBSubnetGroup
+      DBParameterGroupName: !Ref ParametrosRds
       VPCSecurityGroups: [!Ref SgDb]
       PubliclyAccessible: false
       MultiAZ: false
-      BackupRetentionPeriod: 1
+      BackupRetentionPeriod: 7
+      CopyTagsToSnapshot: true
       AutoMinorVersionUpgrade: true
       DeletionProtection: false
       Tags:
@@ -355,6 +370,7 @@ Resources:
     Properties:
       TopicName: !Sub "gtn-${NombreEquipo}-alertas"
       DisplayName: Reservas Labs
+      KmsMasterKeyId: alias/aws/sns
       Tags:
         - {Key: Curso, Value: GTN-2026-2}
         - {Key: Equipo, Value: !Ref NombreEquipo}
@@ -390,10 +406,11 @@ Resources:
           - |
             #!/bin/bash
             # Despliegue automatico de la app (entregable 14). Log: /var/log/gtn-userdata.log
-            set -euxo pipefail
+            set -euo pipefail
             exec > >(tee -a /var/log/gtn-userdata.log) 2>&1
 
             # 1. Docker + plugins compose y buildx (+ swap para que el build quepa en 1 GB de RAM)
+            dnf update -y
             dnf install -y docker git
             systemctl enable --now docker
             usermod -aG docker ec2-user
@@ -414,6 +431,8 @@ Resources:
             rm -rf $APP_DIR
             git clone --depth 1 --branch "${RamaGit}" "${RepoUrl}" $APP_DIR
             cd $APP_DIR/app
+            APP_PASSWORD=$(openssl rand -hex 16)
+            MASTER_URL="postgresql://gtn:${DBPassword}@${DbHost}:${DbPort}/gtn?sslmode=require"
 
             # 3. .env con los datos de RDS y SNS que salen de este mismo stack
             SEED_PW_ADMIN=$(openssl rand -hex 8)
@@ -422,7 +441,7 @@ Resources:
             umask 077
             cat > .env <<ENVEOF
             APP_PORT=80
-            DATABASE_URL=postgresql://gtn:${DBPassword}@${DbHost}:${DbPort}/gtn
+            DATABASE_URL=postgresql://gtn_app:$APP_PASSWORD@${DbHost}:${DbPort}/gtn?sslmode=require
             SECRET_KEY=$(openssl rand -hex 32)
             AWS_REGION=${AWS::Region}
             SNS_TOPIC_ARN=${TemaAlertas}
@@ -444,9 +463,30 @@ Resources:
             # 4. Esquema en RDS (idempotente: usa IF NOT EXISTS). psql corre en un contenedor temporal
             for i in $(seq 1 30); do
               docker run --rm -v "$APP_DIR/app/db/schema.sql:/schema.sql:ro" postgres:18-alpine \
-                psql "postgresql://gtn:${DBPassword}@${DbHost}:${DbPort}/gtn" -v ON_ERROR_STOP=1 -f /schema.sql && break
+                psql "$MASTER_URL" -v ON_ERROR_STOP=1 -f /schema.sql && break
               echo "RDS aun no responde, reintento $i/30"; sleep 10
             done
+
+            # 4b. Usuario de aplicacion con privilegios minimos
+            docker run --rm -i postgres:18-alpine psql "$MASTER_URL" -v ON_ERROR_STOP=1 <<SQL
+            DO \$\$
+            BEGIN
+              IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gtn_app') THEN
+                CREATE ROLE gtn_app LOGIN PASSWORD '$APP_PASSWORD';
+              ELSE
+                ALTER ROLE gtn_app WITH PASSWORD '$APP_PASSWORD';
+              END IF;
+            END
+            \$\$;
+            GRANT CONNECT ON DATABASE gtn TO gtn_app;
+            GRANT USAGE ON SCHEMA public TO gtn_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO gtn_app;
+            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gtn_app;
+            ALTER DEFAULT PRIVILEGES IN SCHEMA public
+              GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO gtn_app;
+            ALTER DEFAULT PRIVILEGES IN SCHEMA public
+              GRANT USAGE, SELECT ON SEQUENCES TO gtn_app;
+            SQL
 
             # 5. App + usuarios de la demo
             docker compose -f docker-compose.aws.yml up -d --build
@@ -468,6 +508,7 @@ Resources:
                 usermod -aG docker jenkins
                 # Jenkins usa una copia del .env para desplegar (solo el usuario jenkins la puede leer)
                 install -o jenkins -g jenkins -m 600 $APP_DIR/app/.env /var/lib/jenkins/gtn.env
+                echo "MIGRATION_DATABASE_URL=$MASTER_URL" >> /var/lib/jenkins/gtn.env
                 # En AL2023 /tmp es tmpfs (50% de la RAM, < 1 GB): Jenkins lo ve "lleno" y desconecta
                 # su nodo. Se usa una carpeta temporal en el disco EBS de 20 GB.
                 install -d -o jenkins -g jenkins /var/lib/jenkins/tmp

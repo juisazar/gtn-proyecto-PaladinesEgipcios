@@ -681,6 +681,7 @@ La app crea las notificaciones; este endpoint solo las consulta.
 | Movimiento después del plazo | 422 | `move_deadline_passed` |
 | Reserva ya cancelada | 422 | `reservation_not_active` |
 | Rango de disponibilidad inválido o mayor a 14 días inclusivos | 400 | `invalid_date_range` |
+| Demasiados intentos de login | 429 | `too_many_attempts` |
 | Error interno | 500 | `internal_error` |
 
 ### 6.1 Reglas de reserva

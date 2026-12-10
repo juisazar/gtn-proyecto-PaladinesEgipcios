@@ -227,6 +227,23 @@ CREATE INDEX IF NOT EXISTS idx_notifications_status
   ON notifications (status);
 
 -- ------------------------------------------------------------
+-- Intentos de login (rate limiting)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  success BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_attempts_email
+  ON login_attempts (lower(email), created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip
+  ON login_attempts (ip, created_at DESC);
+
+-- ------------------------------------------------------------
 -- Datos semilla: salas
 -- ------------------------------------------------------------
 INSERT INTO rooms

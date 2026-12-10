@@ -1,0 +1,2 @@
+Comando: pip-audit -r app/requirements.txt
+No known vulnerabilities found
