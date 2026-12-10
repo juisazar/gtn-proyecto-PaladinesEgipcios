@@ -4,6 +4,8 @@
 *Proyecto:* 09 — Reservas de laboratorios
 *Dependencias:* #9 (API, mergeado) y #14 (EC2 + ALB, mergeado en el PR #38).
 
+**Estado:** Verificado en AWS el **2026-12-10** sobre la URL del ALB.
+
 ## Qué cambió
 
 La interfaz de `app/src/static/` dejó de usar datos falsos y ahora consume la API
@@ -104,8 +106,40 @@ cat ~/credenciales-demo.txt
 > PostgreSQL embebido (`pgserver`) se usó solo como entorno local porque no hay
 > Docker/Postgres instalados en esta máquina.
 
-## Pendiente para cerrar el entregable
+## Verificación en AWS
 
-- Capturar las evidencias desde la **URL del ALB** (`UrlApp`) en una sesión de
-  AWS. La implementación ya está lista y probada contra la API real en local;
-  falta la prueba final en AWS.
+**Stack:** `gtn-paladines-egipcios`
+**URL usada:** `http://gtn-paladines-egipcios-alb-194584521.us-east-1.elb.amazonaws.com`
+**Fecha:** 2026-12-10
+
+La URL del ALB se muestra en las capturas de login y de creación. La misma
+sesión se usó para crear, mover y cancelar la reserva.
+
+### Evidencia
+
+| Archivo | Flujo |
+|---|---|
+| `e15-login-alb.png` | Login contra la API real desde el ALB. |
+| `e15-crear-alb.png` | Reserva creada (201) y grilla actualizada. |
+| `e15-mover-alb.png` | Reserva movida (200), conserva el ID. |
+| `e15-cancelar-alb.png` | Confirmación de cancelación con motivo. |
+| `e15-cancelada-alb.png` | Reserva en estado CANCELADA y franja liberada. |
+
+![Login en el ALB](e15-login-alb.png)
+![Reserva creada](e15-crear-alb.png)
+![Reserva movida](e15-mover-alb.png)
+![Cancelación](e15-cancelar-alb.png)
+![Reserva cancelada](e15-cancelada-alb.png)
+
+### Observaciones
+
+- El flujo se ejecutó contra el ALB, no contra `localhost`.
+- Las credenciales demo se obtuvieron de `/home/ec2-user/credenciales-demo.txt`
+  en la EC2 del stack.
+- El stack se destruye al terminar la sesión; la URL cambia al recrearlo.
+- No se modificó código de la aplicación para tomar la evidencia.
+
+### PR
+
+- Código de la interfaz: PR **#41**, mergeado.
+- Esta rama agrega únicamente la evidencia AWS del #15.
