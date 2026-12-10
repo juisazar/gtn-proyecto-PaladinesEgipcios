@@ -7,7 +7,7 @@
 | Fecha de la estimación | 2026-12-10 |
 | Región | US East (N. Virginia) · us-east-1 |
 | Calculadora | [AWS Pricing Calculator](https://calculator.aws/#/estimate?id=3eb2f1eb2dde07654a776d0643956744b809cc66) |
-| Estado | Estimado listo. **Costo real pendiente de Cost Explorer.** |
+| Estado | Estimado listo. **Costo real consultado; créditos del Learner Lab cubren el 100%.** |
 
 ## Estimado en AWS Pricing Calculator
 
@@ -54,31 +54,57 @@ La diferencia es de **USD 0.51/mes** y se explica por el ajuste de CloudWatch Lo
 
 La única forma de cumplir el presupuesto es **destruir el stack fuera de las sesiones**. El ALB no se puede apagar; si solo se apaga la EC2, el ALB y las IPv4 siguen cobrando.
 
-## Costo real: pendiente de Cost Explorer
+## Costo real observado (Cost Explorer)
 
-No se pudo obtener el costo real en esta sesión porque el stack está destruido y no hay credenciales ni AWS CLI en el entorno. Para cerrar el #21:
+Consulta: **2026-12-10**, cuenta `343467885057`, región `us-east-1`.
 
-1. Redesplegar el stack y anotar la ventana UTC de inicio/fin.
-2. Esperar ~24 h a que Cost Explorer procese los datos.
-3. Activar los tags de asignación de costos: `Curso`, `Equipo`, `Proyecto`, `Ambiente`.
-4. En Cost Explorer, filtrar por `Equipo = paladines-egipcios` y `Ambiente = lab`.
-5. Agrupar por servicio y exportar CSV.
-6. Completar la tabla real en [`docs/costos.md`](../../../docs/costos.md) y guardar el CSV/captura en esta carpeta.
+### Limitación del Learner Lab
 
-### Tabla para completar
+- `ListCostAllocationTags` devuelve `AccessDeniedException`.
+- El filtro por `Equipo = paladines-egipcios` devuelve 0.00.
+- El análisis se hace a nivel de cuenta; en este laboratorio la cuenta se usa para el proyecto.
 
-| Servicio | Estimado (USD) | Real (USD) | Diferencia | Causa |
-|---|---:|---:|---:|---|
-| EC2 | 7.59 | Pendiente | — | — |
-| EBS | 1.60 | Pendiente | — | — |
-| RDS | 15.44 | Pendiente | — | — |
-| ALB | 22.27 | Pendiente | — | — |
-| Public IPv4 | 10.95 | Pendiente | — | — |
-| SNS | 0.00 | Pendiente | — | — |
-| CloudWatch Logs | 1.01 | Pendiente | — | — |
-| **Total** | **58.86** | **Pendiente** | — | — |
+### Método
 
-> En Learner Lab los créditos pueden hacer que el costo neto aparezca en USD 0.00. Documentar “Unblended cost” y “Credits” por separado.
+`GetCostAndUsage` con `RECORD_TYPE=Usage` para el costo bruto y
+`RECORD_TYPE=Credit` para los créditos. Sin ese filtro, el neto por servicio
+queda en ~0.
+
+### Costo bruto por día
+
+| Fecha | Total USD | Detalle |
+|---|---:|---|
+| 2026-12-01 | 0.295484 | EC2 - Other + VPC |
+| 2026-12-05 | 1.509126 | EC2, RDS, VPC, EBS |
+| 2026-12-06 | 1.461135 | EC2, VPC, EBS, RDS |
+| 2026-12-07 | 0.941722 | VPC, EBS, EC2 |
+| 2026-12-08 | 0.807742 | VPC, CloudWatch, EBS |
+| 2026-12-09 | 1.034603 | VPC, EC2, CloudWatch, EBS |
+| 2026-12-10 | Sin procesar | Stack actual creado a las 08:20 UTC |
+
+Los días 2–4 son iguales al 1 (consumo base de la cuenta). El detalle completo y los totales por servicio están en `cost-explorer-real.txt` y en `docs/costos.md`. El resumen diario también está en `cost-explorer-real.csv`.
+
+### Comparación
+
+| Concepto | Estimado USD/mes | Real observado | Causa |
+|---|---:|---|---|
+| ALB | 22.27 | Sin datos | No procesado; el ALB se verificó el 10 dic |
+| EC2 | 7.59 | 0.2545 el 9 dic (×30 = 7.64) | Coincide |
+| EBS | 1.60 | 0.0783 el 9 dic (×30 = 2.35) | ~29 GB usados |
+| RDS | 15.44 | 0.4450 en 2 días | Parcial |
+| VPC / IPv4 | 10.95 | 0.4515/día activo (×30 = 13.55) | IPv4 idle |
+| SNS | 0.00 | Sin datos | No procesado |
+| CloudWatch | 1.01 | 0.1656 el 9 dic (×30 = 4.97) | Dashboards |
+| **Total** | **58.86** | **6.9363 bruto; 0.00 neto** | Créditos del Learner Lab |
+
+> El ALB y SNS del stack actual se crearon el 10 dic; Cost Explorer los procesará a partir del 11 dic. Para el dato exacto, repetir la consulta y actualizar la tabla.
+
+### Hallazgos
+
+- IPv4 idle: 0.3600 USD el 9 dic (35%).
+- Dashboard de CloudWatch: 0.1613 USD el 9 dic (16%).
+- Mezcla de `t2.micro`, `t3.micro` y `t3.small` el mismo día.
+- El neto es 0 por los créditos, pero el uso bruto es real.
 
 ## Optimizaciones aplicadas
 
