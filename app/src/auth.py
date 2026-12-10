@@ -1,4 +1,5 @@
 import hmac
+import logging
 import secrets
 from functools import wraps
 
@@ -10,6 +11,9 @@ from errors import error_response
 from serializers import serialize_user
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+logger = logging.getLogger(__name__)
+LOGIN_MAX_FAILURES = 5
+LOGIN_WINDOW_MINUTES = 15
 
 
 def ensure_csrf_token():
@@ -107,6 +111,37 @@ def csrf():
     return jsonify(csrf_token=ensure_csrf_token())
 
 
+def _client_ip():
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _login_blocked(cur, email, ip):
+    cur.execute(
+        """
+        SELECT count(*) AS total
+        FROM login_attempts
+        WHERE success = FALSE
+          AND created_at > now() - interval '15 minutes'
+          AND (lower(email) = lower(%s) OR ip = %s)
+        """,
+        (email, ip),
+    )
+    return cur.fetchone()["total"] >= LOGIN_MAX_FAILURES
+
+
+def _record_login(cur, email, ip, success):
+    cur.execute(
+        """
+        INSERT INTO login_attempts (email, ip, success)
+        VALUES (%s, %s, %s)
+        """,
+        (email, ip, success),
+    )
+
+
 @bp.post("/login")
 @csrf_required
 def login():
@@ -136,7 +171,19 @@ def login():
         )
 
     email = email.strip().lower()
-    with get_db().cursor() as cur:
+    ip = _client_ip()
+    conn = get_db()
+
+    with conn.cursor() as cur:
+        if _login_blocked(cur, email, ip):
+            logger.warning("auth.login_blocked email=%s ip=%s", email, ip)
+            return error_response(
+                "too_many_attempts",
+                "Demasiados intentos. Intenta de nuevo en 15 minutos.",
+                429,
+                {"retry_after_seconds": LOGIN_WINDOW_MINUTES * 60},
+            )
+
         cur.execute(
             """
             SELECT id, email, full_name, role, password_hash
@@ -147,13 +194,22 @@ def login():
         )
         user = cur.fetchone()
 
-    if user is None or not check_password_hash(user["password_hash"], password):
-        return error_response(
-            "invalid_credentials",
-            "Correo o contraseña inválidos.",
-            401,
-        )
+        if user is None or not check_password_hash(
+            user["password_hash"], password
+        ):
+            _record_login(cur, email, ip, False)
+            conn.commit()
+            logger.warning("auth.login_failed email=%s ip=%s", email, ip)
+            return error_response(
+                "invalid_credentials",
+                "Correo o contraseña inválidos.",
+                401,
+            )
 
+        _record_login(cur, email, ip, True)
+
+    conn.commit()
+    logger.info("auth.login_success email=%s ip=%s", email, ip)
     session.clear()
     session["user_id"] = user["id"]
     token = ensure_csrf_token()

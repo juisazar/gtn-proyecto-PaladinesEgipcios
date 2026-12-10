@@ -258,3 +258,18 @@ Comprobaciones manuales:
 |---|---|---|---|
 | 1.0 | 2026-12-08 | Auditoría estática inicial con 22 hallazgos y plan para #19. | Samuel Gómez Giraldo |
 | — | Pendiente | Anexar resultados de la verificación en vivo y marcar hallazgos resueltos en #19. | Samuel Gómez Giraldo |
+
+---
+
+## 11. Estado tras el PR del entregable 19
+
+La tabla detallada con los 22 hallazgos está en
+[`evidencias/hito-4/entregable-19-fixes/README.md`](../../hito-4/entregable-19-fixes/README.md).
+
+Resumen:
+
+- **Resueltos:** H-03, H-06, H-07, H-13, H-15, H-16, H-18, H-21 y H-22.
+- **Mitigados:** H-02, H-04, H-05, H-09, H-10 y H-12.
+- **Aceptados:** H-01, H-08, H-11, H-14, H-17, H-19 y H-20.
+
+El PR del #19 queda pendiente de enlazar aquí y de la verificación en vivo en AWS.

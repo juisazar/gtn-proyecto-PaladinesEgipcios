@@ -36,6 +36,16 @@ pipeline {
       }
     }
 
+    stage('Auditar dependencias') {
+      steps {
+        sh '''
+          python3 -m venv .venv-audit
+          .venv-audit/bin/pip install --quiet pip-audit
+          .venv-audit/bin/pip-audit -r app/requirements.txt
+        '''
+      }
+    }
+
     stage('Construir imagen') {
       steps {
         sh '$COMPOSE build'
@@ -48,7 +58,7 @@ pipeline {
         sh '''
           set -a; . "$ENV_FILE"; set +a
           docker run --rm -v "$WORKSPACE/app/db/schema.sql:/schema.sql:ro" postgres:18-alpine \
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f /schema.sql
+            psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f /schema.sql
         '''
       }
     }

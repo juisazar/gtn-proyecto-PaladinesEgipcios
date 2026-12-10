@@ -1,0 +1,2 @@
+Comando: cfn-lint iac/main.yaml
+Resultado: OK (sin hallazgos)

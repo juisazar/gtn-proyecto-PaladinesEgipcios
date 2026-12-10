@@ -28,6 +28,7 @@ class ApiTests(unittest.TestCase):
             LAST_MINUTE_HOURS=24,
         )
         logging.getLogger("notifications").setLevel(logging.CRITICAL)
+        logging.getLogger("auth").setLevel(logging.CRITICAL)
         _seed_users()
 
     def setUp(self):
@@ -99,6 +100,7 @@ class ApiTests(unittest.TestCase):
                         (room_id,),
                     )
                     cur.execute("DELETE FROM rooms WHERE id = %s", (room_id,))
+                cur.execute("DELETE FROM login_attempts")
             conn.commit()
 
     def _login(self, email, password):
@@ -224,6 +226,44 @@ class ApiTests(unittest.TestCase):
         ready = client.get("/ready")
         self.assertEqual(ready.status_code, 200, ready.get_json())
         self.assertEqual(ready.get_json()["database"], "ok")
+
+    def test_security_headers(self):
+        response = app.test_client().get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("X-Content-Type-Options"), "nosniff"
+        )
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertIn(
+            "default-src 'self'", response.headers.get("Content-Security-Policy")
+        )
+        self.assertEqual(
+            response.headers.get("Referrer-Policy"),
+            "strict-origin-when-cross-origin",
+        )
+
+    def test_login_rate_limit(self):
+        email = f"lock-{uuid.uuid4().hex[:8]}@example.com"
+        client = app.test_client()
+        token = client.get("/api/auth/csrf").get_json()["csrf_token"]
+
+        for _ in range(5):
+            response = client.post(
+                "/api/auth/login",
+                json={"email": email, "password": "incorrecta"},
+                headers={"X-CSRFToken": token},
+            )
+            self.assertEqual(response.status_code, 401, response.get_json())
+
+        response = client.post(
+            "/api/auth/login",
+            json={"email": email, "password": "incorrecta"},
+            headers={"X-CSRFToken": token},
+        )
+        self.assertEqual(response.status_code, 429, response.get_json())
+        self.assertEqual(
+            response.get_json()["error"]["code"], "too_many_attempts"
+        )
 
     def test_public_rooms(self):
         response = app.test_client().get("/api/rooms")

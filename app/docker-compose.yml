@@ -29,7 +29,7 @@ services:
       dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-gtn}:${POSTGRES_PASSWORD:-gtn}@db:5432/${POSTGRES_DB:-gtn}
-      SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
+      SECRET_KEY: ${SECRET_KEY:?Falta SECRET_KEY}
       APP_TIMEZONE: ${APP_TIMEZONE:-America/Bogota}
       LAST_MINUTE_HOURS: ${LAST_MINUTE_HOURS:-24}
       CANCEL_DEADLINE_HOURS: ${CANCEL_DEADLINE_HOURS:-2}
