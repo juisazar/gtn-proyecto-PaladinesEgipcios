@@ -42,7 +42,7 @@ aws cloudformation deploy \
 | `MiIP` | `181.50.10.20/32` | Única IP que puede entrar por SSH (22) y a Jenkins (8080) |
 | `DBPassword` | 12 a 41 letras y números | Usuario maestro `gtn` de RDS |
 | `DBInstanceClass` | `db.t3.micro` (por defecto) | Tamaño de RDS |
-| `DBEngineVersion` | `16.16` | El stack verificado usa PostgreSQL 16.16. Vacío = RDS usa su versión por defecto. Para fijar otra, consultar las disponibles con `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[].EngineVersion"` |
+| `DBEngineVersion` | `16.16` (por defecto) | Debe ser **16.x**, porque el grupo de parámetros `ParametrosRds` (que fuerza SSL) es de la familia `postgres16`. Si AWS retira la 16.16, elegir otra 16.x de `aws rds describe-db-engine-versions --engine postgres --engine-version 16 --query "DBEngineVersions[].EngineVersion"` |
 | `AdminEmail` | `admin@unal.edu.co` | Recibe las alertas de reservas de última hora (HU-05) |
 | `InstalarJenkins` | `no` | `si` instala Jenkins en la EC2 (puerto 8080, solo desde `MiIP`) para el despliegue automático |
 | `InstanceType` | `t3.micro` | Tamaño de la EC2. Con Jenkins usar `t3.small` (Jenkins + app no caben bien en 1 GB) |
